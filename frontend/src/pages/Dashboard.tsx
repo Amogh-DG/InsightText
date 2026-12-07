@@ -1,316 +1,222 @@
-import React from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import {
-  PieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip
-} from 'recharts'
+import { ArrowRight, Upload } from 'lucide-react'
 import { api } from '../api/client'
+import { DocumentField, type FieldGroup } from '../components/DocumentField'
+import { TrendChart } from '../components/TrendChart'
+import { Badge, Band, Bars, CountUp, Empty, PageSkeleton, Panel, Segmented, Voice } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { pretty, SENTIMENT_COLORS, SERIES_COLORS, TARGET_F1 } from '../lib/format'
+
+type SortKey = 'sentiment' | 'label' | 'topic'
+
+const signed = (v?: number | null) => `${(v ?? 0) > 0 ? '+' : ''}${v ?? 0}%`
+const deltaTone = (v?: number | null) => ((v ?? 0) > 0 ? 'text-[#5fdcb2]' : (v ?? 0) < 0 ? 'text-[#ff9d8d]' : 'text-muted')
 
 export const Dashboard: React.FC = () => {
   const navigate = useNavigate()
   const { hasRole } = useAuth()
+  const [sortBy, setSortBy] = useState<SortKey>('sentiment')
 
-  const { data: summary, isLoading } = useQuery({
+  const { data: summary, isLoading, isError, refetch } = useQuery({
     queryKey: ['dashboardSummary'],
     queryFn: () => api.reports.summary(),
     refetchInterval: 10000
   })
 
-  if (isLoading) {
+  if (isLoading) return <PageSkeleton />
+
+  if (isError && !summary) {
     return (
-      <div className="h-full flex items-center justify-center text-slate-400">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#4f6bf5]"></div>
-      </div>
+      <Empty
+        title="The dashboard could not load"
+        action={
+          <button type="button" className="btn btn-primary" onClick={() => refetch()}>
+            Try again
+          </button>
+        }
+      >
+        The server did not answer. Check that the backend is running.
+      </Empty>
     )
   }
 
-  const isEmpty = !summary || (summary.datasets_count === 0 && summary.documents_processed === 0)
-
-  if (isEmpty) {
+  if (!summary || (summary.datasets_count === 0 && summary.documents_processed === 0)) {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="grid grid-cols-4 gap-5">
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-            <span className="text-xs text-slate-400 font-medium">Documents processed</span>
-            <div className="text-3xl font-bold text-white mt-2">0</div>
-            <span className="text-xs text-slate-500 mt-2 block">No data yet</span>
-          </div>
-
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-            <span className="text-xs text-slate-400 font-medium">Datasets</span>
-            <div className="text-3xl font-bold text-white mt-2">0</div>
-            <span className="text-xs text-slate-500 mt-2 block">0 added this month</span>
-          </div>
-
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-            <span className="text-xs text-slate-400 font-medium">Deployed model F1</span>
-            <div className="text-3xl font-bold text-slate-400 mt-2">—</div>
-            <span className="text-xs text-slate-500 mt-2 block">No model deployed</span>
-          </div>
-
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-            <span className="text-xs text-slate-400 font-medium">Predictions today</span>
-            <div className="text-3xl font-bold text-white mt-2">0</div>
-            <span className="text-xs text-slate-500 mt-2 block">0% vs yesterday</span>
-          </div>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl min-h-[440px] flex flex-col items-center justify-center p-12 text-center">
-          <div className="w-12 h-12 rounded-xl bg-[#2a365f] flex items-center justify-center mb-6">
-            <div className="w-5 h-5 rounded bg-[#4f6bf5]" />
-          </div>
-          <h2 className="text-xl font-bold text-white mb-2">Upload your first dataset</h2>
-          <p className="text-xs text-slate-400 max-w-md mb-8">
-            Add customer feedback as CSV, XLSX or JSON to see sentiment, topics and trend forecasts here.
-          </p>
-          <div className="flex items-center gap-3">
-            {hasRole('analyst', 'data_scientist') && (
-              <button
-                onClick={() => navigate('/datasets/upload')}
-                className="px-5 py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors"
-              >
-                Upload dataset
+      <div className="panel flex-1 flex">
+        <Empty
+          title="Upload your first dataset"
+          action={
+            <>
+              {hasRole('analyst', 'data_scientist') && (
+                <button type="button" onClick={() => navigate('/datasets/upload')} className="btn btn-primary">
+                  <Upload size={17} /> Upload dataset
+                </button>
+              )}
+              <button type="button" onClick={() => navigate('/datasets')} className="btn btn-quiet">
+                Open datasets
               </button>
-            )}
-            <button
-              onClick={() => navigate('/datasets')}
-              className="px-5 py-2.5 bg-[#252a36] hover:bg-[#2e3444] text-slate-200 text-xs font-medium rounded-lg transition-colors"
-            >
-              View sample data
-            </button>
-          </div>
-        </div>
+            </>
+          }
+        >
+          Add customer feedback as CSV, XLSX or JSON to see sentiment, topics and trend forecasts here.
+        </Empty>
       </div>
     )
   }
 
-  const colorPalette = ['#4f6bf5', '#748ffc', '#91a7ff', '#a5b4fc', '#c7d2fe']
-  const pieData = Object.entries(summary?.sentiment_distribution || {}).map(([name, val], idx) => ({
-    name,
-    value: val as number,
-    color: colorPalette[idx % colorPalette.length]
-  }))
+  const labels = Object.entries(summary.label_distribution || {}) as [string, number][]
+  const topics = (summary.topic_sizes || []) as { name: string; percentage: number; count: number }[]
+  const sentiment = summary.sentiment_distribution || {}
 
-  const labelEntries = Object.entries(summary?.label_distribution || {})
-  const topicEntries = summary?.topic_sizes || []
+  const groupings: Record<SortKey, FieldGroup[]> = {
+    sentiment: ['Negative', 'Neutral', 'Positive']
+      .filter((k) => sentiment[k] != null)
+      .map((k) => ({ key: k, label: k, share: sentiment[k], color: SENTIMENT_COLORS[k] })),
+    label: labels.slice(0, 6).map(([k, v], i) => ({ key: k, label: k, share: v, color: SERIES_COLORS[i] })),
+    topic: topics.slice(0, 6).map((t, i) => ({ key: t.name, label: t.name, share: t.percentage, color: SERIES_COLORS[i] }))
+  }
+  const options = (
+    [
+      { value: 'sentiment', label: 'Sentiment' },
+      { value: 'label', label: 'Label' },
+      { value: 'topic', label: 'Topic' }
+    ] as { value: SortKey; label: string }[]
+  ).filter((o) => groupings[o.value].length > 0)
+  const shown = groupings[sortBy].length ? sortBy : options[0]?.value
+
+  const f1 = summary.deployed_model_f1
+  const lowConfidence = summary.recent_low_confidence || []
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-4 gap-5">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Documents processed</span>
-          <div className="text-3xl font-bold text-white mt-2">
-            {(summary.documents_processed || 0).toLocaleString()}
-          </div>
-          <span className={`text-xs mt-2 block ${summary.documents_delta_pct >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'}`}>
-            {summary.documents_delta_pct != null
-              ? `${summary.documents_delta_pct >= 0 ? '+' : ''}${summary.documents_delta_pct}% this week`
-              : '0% this week'}
-          </span>
+    <div className="flex flex-col gap-6 flex-1">
+      <Band className="pt-3!">
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4 mb-6">
+          <p className="flex items-baseline gap-3 flex-wrap">
+            <span className="text-5xl sm:text-6xl font-bold tracking-tight leading-none">
+              <CountUp value={summary.documents_processed || 0} />
+            </span>
+            <span className="text-lg text-accent-soft">documents processed</span>
+          </p>
+          {options.length > 1 && (
+            <div className="flex items-center gap-3">
+              <span className="text-accent-soft">Sort by</span>
+              <Segmented label="Sort documents by" options={options} value={shown} onChange={setSortBy} />
+            </div>
+          )}
         </div>
 
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Datasets</span>
-          <div className="text-3xl font-bold text-white mt-2">{summary.datasets_count || 0}</div>
-          <span className="text-xs text-slate-400 mt-2 block">
-            {summary.datasets_added_this_month ?? 0} added this month
-          </span>
-        </div>
+        {shown ? (
+          <DocumentField
+            total={summary.documents_processed}
+            groups={groupings[shown]}
+            height={220}
+            label={`Documents by ${shown}`}
+          />
+        ) : (
+          <p className="py-10 text-accent-soft">
+            Run a{' '}
+            <Link to="/analysis" className="underline underline-offset-4 text-fg">
+              semantic analysis
+            </Link>{' '}
+            to sort these documents by sentiment and topic.
+          </p>
+        )}
 
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Deployed model F1</span>
-          <div className="text-3xl font-bold text-white mt-2">
-            {summary.deployed_model_f1 != null ? summary.deployed_model_f1.toFixed(2) : '—'}
+        <dl className="mt-6 pt-5 border-t border-band-line grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+          <div>
+            <dt className="text-accent-soft">New documents, 7 days</dt>
+            <dd className={`num mt-0.5 text-xl font-semibold ${deltaTone(summary.documents_delta_pct)}`}>
+              {signed(summary.documents_delta_pct)}
+            </dd>
           </div>
-          <span className={`text-xs mt-2 block ${summary.deployed_model_f1 && summary.deployed_model_f1 >= 0.85 ? 'text-[#34d399]' : 'text-slate-400'}`}>
-            {summary.deployed_model_f1 != null
-              ? (summary.deployed_model_f1 >= 0.85 ? 'Target 0.85 met' : 'Target 0.85 not met')
-              : 'No model deployed'}
-          </span>
-        </div>
+          <div>
+            <dt className="text-accent-soft">Datasets</dt>
+            <dd className="mt-0.5 text-xl font-semibold">
+              <CountUp value={summary.datasets_count || 0} />{' '}
+              <span className="text-sm font-normal text-muted">{summary.datasets_added_this_month ?? 0} this month</span>
+            </dd>
+          </div>
+          <div>
+            <dt className="text-accent-soft">Model F1</dt>
+            <dd className="mt-0.5 text-xl font-semibold">
+              {f1 != null ? <CountUp value={f1} decimals={2} /> : 'None yet'}{' '}
+              {f1 != null && (
+                <span className={`text-sm font-normal ${f1 >= TARGET_F1 ? 'text-[#5fdcb2]' : 'text-[#ff9d8d]'}`}>
+                  target {TARGET_F1} {f1 >= TARGET_F1 ? 'met' : 'not met'}
+                </span>
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-accent-soft">Predictions today</dt>
+            <dd className="mt-0.5 text-xl font-semibold">
+              <CountUp value={summary.predictions_today || 0} />{' '}
+              <span className={`text-sm font-normal ${deltaTone(summary.predictions_today_delta_pct)}`}>
+                {signed(summary.predictions_today_delta_pct)} vs yesterday
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </Band>
 
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Predictions today</span>
-          <div className="text-3xl font-bold text-white mt-2">
-            {(summary.predictions_today || 0).toLocaleString()}
-          </div>
-          <span className={`text-xs mt-2 block ${summary.predictions_today_delta_pct >= 0 ? 'text-[#34d399]' : 'text-[#f87171]'}`}>
-            {summary.predictions_today_delta_pct != null
-              ? `${summary.predictions_today_delta_pct >= 0 ? '+' : ''}${summary.predictions_today_delta_pct}% vs yesterday`
-              : '0% vs yesterday'}
-          </span>
-        </div>
+      <div className="grid xl:grid-cols-[1.6fr_1fr] gap-5">
+        <Panel title="Negative sentiment over time">
+          <TrendChart points={summary.trend_points || []} height={290} />
+        </Panel>
+        <Panel title="Largest topics">
+          {topics.length ? (
+            <Bars
+              max={topics[0].percentage}
+              rows={topics.map((t) => ({
+                key: t.name,
+                label: t.name,
+                value: t.percentage,
+                note: `${t.count.toLocaleString()} documents`
+              }))}
+            />
+          ) : (
+            <Empty title="No topics yet">Run an analysis with topics switched on.</Empty>
+          )}
+        </Panel>
       </div>
 
-      <div className="grid grid-cols-3 gap-5">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-white mb-6">Sentiment distribution</h3>
-          {pieData.length > 0 ? (
-            <div className="flex items-center justify-between">
-              <div className="w-36 h-36">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={pieData}
-                      innerRadius={45}
-                      outerRadius={65}
-                      dataKey="value"
-                      stroke="none"
-                    >
-                      {pieData.map((entry, idx) => (
-                        <Cell key={`cell-${idx}`} fill={entry.color} />
-                      ))}
-                    </Pie>
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="flex flex-col gap-3 pr-4">
-                {pieData.map((p) => (
-                  <div key={p.name} className="flex items-center gap-3 text-xs">
-                    <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
-                    <span className="text-slate-300 font-medium">{p.name} {p.value}%</span>
-                  </div>
-                ))}
-              </div>
-            </div>
+      <div className="grid xl:grid-cols-[1fr_1.6fr] gap-5 flex-1">
+        <Panel title="Labels">
+          {labels.length ? (
+            <Bars max={labels[0][1]} rows={labels.map(([k, v]) => ({ key: k, label: k, value: v }))} />
           ) : (
-            <div className="h-36 flex items-center justify-center text-xs text-slate-500">
-              No sentiment data available
-            </div>
+            <Empty title="No labels yet">Upload a dataset with a label column.</Empty>
           )}
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-white mb-6">Label distribution</h3>
-          {labelEntries.length > 0 ? (
-            <div className="flex flex-col gap-4">
-              {labelEntries.map(([label, val]: any) => (
-                <div key={label} className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-300 font-medium">{label}</span>
-                    <span className="text-slate-400">{val}%</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-[#252a36] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#4f6bf5] rounded-full"
-                      style={{ width: `${val}%` }}
-                    />
-                  </div>
-                </div>
+        </Panel>
+        <Panel
+          title="Messages the analysis was unsure about"
+          aside={
+            hasRole('reviewer', 'analyst', 'data_scientist') && (
+              <Link to="/review" className="group inline-flex items-center gap-1.5 font-medium text-accent-soft hover:text-fg">
+                Open review
+                <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            )
+          }
+        >
+          {lowConfidence.length ? (
+            <ul className="divide-y divide-line/70 -my-1">
+              {lowConfidence.map((item: any) => (
+                <li key={item.id} className="py-3 flex flex-col sm:flex-row sm:items-center gap-x-5 gap-y-2">
+                  <Voice text={item.text} className="flex-1 min-w-0 text-[0.9375rem] text-fg" />
+                  <span className="flex items-center gap-3 shrink-0 sm:w-44 sm:justify-end">
+                    <Badge>{pretty(item.predicted)}</Badge>
+                    <span className="num w-12 text-right font-semibold text-warn">{Math.round(item.confidence)}%</span>
+                  </span>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <div className="h-36 flex items-center justify-center text-xs text-slate-500">
-              No label categories recorded
-            </div>
+            <Empty title="Nothing uncertain">Every analyzed message scored above the confidence threshold.</Empty>
           )}
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-white mb-6">Topic size</h3>
-          {topicEntries.length > 0 ? (
-            <div className="flex flex-col gap-4">
-              {topicEntries.slice(0, 4).map((topic: any) => (
-                <div key={topic.name} className="flex flex-col gap-1.5">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-300 font-medium">{topic.name}</span>
-                    <span className="text-slate-400">{topic.percentage}%</span>
-                  </div>
-                  <div className="w-full h-1.5 bg-[#252a36] rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#4f6bf5] rounded-full"
-                      style={{ width: `${topic.percentage}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="h-36 flex items-center justify-center text-xs text-slate-500">
-              No topic clusters extracted
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-5">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-white">Sentiment trend and forecast</h3>
-            <span className="text-[11px] text-slate-500 font-mono">Forecast</span>
-          </div>
-          <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={summary.trend_points || []}>
-                <XAxis dataKey="date" hide />
-                <YAxis hide domain={['auto', 'auto']} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#191c25', borderColor: '#2b303e', borderRadius: '8px', fontSize: '12px' }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="actual"
-                  stroke="#4f6bf5"
-                  strokeWidth={2.5}
-                  dot={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="forecast"
-                  stroke="#4f6bf5"
-                  strokeWidth={2.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <h3 className="text-sm font-semibold text-white mb-4">Recent low-confidence items</h3>
-          <div className="overflow-x-auto">
-            {summary.recent_low_confidence && summary.recent_low_confidence.length > 0 ? (
-              <table className="w-full text-left">
-                <thead>
-                  <tr className="border-b border-[#252a36] text-[11px] text-slate-400 uppercase tracking-wider">
-                    <th className="pb-3 font-medium">Text</th>
-                    <th className="pb-3 font-medium">Predicted</th>
-                    <th className="pb-3 font-medium text-right">Confidence</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#252a36] text-xs">
-                  {summary.recent_low_confidence.map((item: any) => (
-                    <tr key={item.id} className="hover:bg-[#1f232e] transition-colors">
-                      <td className="py-3 text-slate-200 max-w-[220px] truncate pr-4">{item.text}</td>
-                      <td className="py-3">
-                        <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#222736] text-slate-300">
-                          {item.predicted}
-                        </span>
-                      </td>
-                      <td className="py-3 text-right text-amber-400 font-medium">
-                        {item.confidence}%
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <div className="py-12 text-center text-xs text-slate-500">
-                No low-confidence analyses flagged
-              </div>
-            )}
-          </div>
-        </div>
+        </Panel>
       </div>
     </div>
   )

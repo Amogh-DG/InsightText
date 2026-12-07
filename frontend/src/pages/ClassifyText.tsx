@@ -1,182 +1,233 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { Tags } from 'lucide-react'
 import { api } from '../api/client'
+import { useToast } from '../components/Toast'
+import { Badge, Bars, CountUp, Empty, Field, Panel, Segmented, SentimentBadge, Voice } from '../components/ui'
+import { pretty } from '../lib/format'
+
+const EXAMPLES = [
+  'I was billed twice this month and the support team has not answered my emails for a week.',
+  'Package arrived late and the box was crushed.',
+  'The new layout is great, setup took two minutes.'
+]
 
 export const ClassifyText: React.FC = () => {
   const navigate = useNavigate()
-  const [selectedModelId, setSelectedModelId] = useState<string>('')
+  const toast = useToast()
+  const [pickedModelId, setPickedModelId] = useState('')
+  const [pickedDatasetId, setPickedDatasetId] = useState('')
   const [activeTab, setActiveTab] = useState<'text' | 'dataset'>('text')
-  const [inputText, setInputText] = useState(
-    'I was billed twice this month and the support team has not answered my emails for a week.'
-  )
-  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('')
-  const [results, setResults] = useState<any[]>([])
+  const [inputText, setInputText] = useState(EXAMPLES[0])
+  const [onlyLabel, setOnlyLabel] = useState<string | null>(null)
 
-  const { data: models, isLoading: modelsLoading } = useQuery({
-    queryKey: ['models'],
-    queryFn: async () => {
-      const list = await api.models.list()
-      const deployed = list.find((m: any) => m.status === 'deployed') || list[0]
-      if (deployed && !selectedModelId) {
-        setSelectedModelId(deployed.id)
-      }
-      return list
-    }
-  })
+  const { data: models, isLoading: modelsLoading } = useQuery({ queryKey: ['models'], queryFn: () => api.models.list() })
+  const { data: datasets } = useQuery({ queryKey: ['datasets'], queryFn: () => api.datasets.list() })
 
-  const { data: datasets } = useQuery({
-    queryKey: ['datasets'],
-    queryFn: async () => {
-      const list = await api.datasets.list()
-      if (list.length > 0 && !selectedDatasetId) {
-        setSelectedDatasetId(list[0].id)
-      }
-      return list
-    }
-  })
+  const modelId = pickedModelId || (models?.find((m: any) => m.status === 'deployed') || models?.[0])?.id || ''
+  const datasetId = pickedDatasetId || datasets?.[0]?.id || ''
+  const hasModels = !!models?.length
 
-  const classifyMutation = useMutation({
-    mutationFn: () => {
-      if (activeTab === 'text') {
-        return api.classify.run({
-          model_id: selectedModelId || undefined,
-          text: inputText
-        })
-      } else {
-        return api.classify.run({
-          model_id: selectedModelId || undefined,
-          dataset_id: selectedDatasetId
-        })
+  const classify = useMutation({
+    mutationFn: async (input: { mode: 'text' | 'dataset'; text: string }) => {
+      const base = { model_id: modelId || undefined }
+      if (input.mode === 'dataset') {
+        return { mode: input.mode, results: await api.classify.run({ ...base, dataset_id: datasetId }), reading: null }
       }
+      // The reading (sentiment, intent, entities) enriches the result but must not block it.
+      const [results, reading] = await Promise.all([
+        api.classify.run({ ...base, text: input.text }),
+        api.analysis.text(input.text).catch(() => null)
+      ])
+      return { mode: input.mode, results, reading }
     },
-    onSuccess: (data) => {
-      setResults(data)
-    }
+    onMutate: () => setOnlyLabel(null),
+    onError: (err: any) => toast(err?.message || 'Classification failed', 'error')
   })
 
-  const hasModels = models && models.length > 0
+  const run = () => classify.mutate({ mode: activeTab, text: inputText.trim() })
+  const outcome = classify.data
+  const single = outcome?.mode === 'text' ? outcome.results[0] : null
+  const batch: any[] = outcome?.mode === 'dataset' ? outcome.results : []
+
+  const tally = new Map<string, number>()
+  batch.forEach((r) => tally.set(r.predicted_label, (tally.get(r.predicted_label) || 0) + 1))
+  const tallyRows = [...tally.entries()].sort((a, b) => b[1] - a[1])
 
   return (
-    <div className="grid grid-cols-2 gap-6 items-start">
-      <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6 flex flex-col gap-5">
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-slate-400">Model</label>
-          <select
-            value={selectedModelId}
-            onChange={(e) => setSelectedModelId(e.target.value)}
-            disabled={!hasModels}
-            className="w-full px-3.5 py-2.5 bg-[#13151b] border border-[#252a36] rounded-lg text-xs text-slate-200 focus:outline-none focus:border-[#4f6bf5] disabled:opacity-50"
-          >
+    <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5 flex-1">
+      <Panel className="gap-5">
+        <Field label="Model">
+          <select value={modelId} onChange={(e) => setPickedModelId(e.target.value)} disabled={!hasModels} className="field">
             {(models || []).map((m: any) => (
               <option key={m.id} value={m.id}>
-                {m.name} {m.version} {m.status === 'deployed' ? '(Deployed)' : ''}
+                {m.name} {m.version} {m.status === 'deployed' ? '(deployed)' : ''}
               </option>
             ))}
           </select>
-        </div>
+        </Field>
 
-        <div className="flex items-center gap-6 border-b border-[#252a36] pb-2 text-xs font-medium">
-          <button
-            onClick={() => setActiveTab('text')}
-            className={`pb-2 border-b-2 transition-colors ${
-              activeTab === 'text' ? 'border-[#4f6bf5] text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Paste text
-          </button>
-          <button
-            onClick={() => setActiveTab('dataset')}
-            className={`pb-2 border-b-2 transition-colors ${
-              activeTab === 'dataset' ? 'border-[#4f6bf5] text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Choose dataset
-          </button>
+        <div>
+          <Segmented
+            label="Source"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'text', label: 'Paste text' },
+              { value: 'dataset', label: 'Choose dataset' }
+            ]}
+          />
         </div>
 
         {activeTab === 'text' ? (
-          <div className="flex flex-col gap-4">
+          <>
             <textarea
-              rows={6}
+              aria-label="Text to classify"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Paste customer message or feedback here..."
-              className="w-full p-3.5 bg-[#13151b] border border-[#252a36] rounded-lg text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#4f6bf5] resize-none"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && inputText.trim() && hasModels) run()
+              }}
+              placeholder="Paste a customer message or piece of feedback"
+              className="field flex-1 min-h-44 p-4! font-voice text-lg"
             />
-            <button
-              onClick={() => classifyMutation.mutate()}
-              disabled={classifyMutation.isPending || !inputText.trim() || !hasModels}
-              className="w-full py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
-            >
-              {classifyMutation.isPending ? 'Classifying...' : 'Classify'}
-            </button>
-          </div>
+            <div>
+              <p className="mb-1 text-muted">Or try one of these</p>
+              <ul className="-mx-2">
+                {EXAMPLES.filter((t) => t !== inputText).map((t) => (
+                  <li key={t}>
+                    <button
+                      type="button"
+                      onClick={() => setInputText(t)}
+                      className="w-full px-2 py-1.5 rounded-lg text-left font-voice text-soft hover:text-fg hover:bg-white/5 transition-colors"
+                    >
+                      {t}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
         ) : (
-          <div className="flex flex-col gap-4">
-            <select
-              value={selectedDatasetId}
-              onChange={(e) => setSelectedDatasetId(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#13151b] border border-[#252a36] rounded-lg text-xs text-slate-200 focus:outline-none focus:border-[#4f6bf5]"
-            >
+          <Field label="Dataset" hint="Classifies up to the first 100 rows." className="flex-1">
+            <select value={datasetId} onChange={(e) => setPickedDatasetId(e.target.value)} className="field">
               {(datasets || []).map((d: any) => (
-                <option key={d.id} value={d.id}>{d.name} ({d.row_count} rows)</option>
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.row_count} rows)
+                </option>
               ))}
             </select>
-            <button
-              onClick={() => classifyMutation.mutate()}
-              disabled={classifyMutation.isPending || !selectedDatasetId || !hasModels}
-              className="w-full py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
-            >
-              {classifyMutation.isPending ? 'Classifying dataset...' : 'Classify dataset'}
-            </button>
-          </div>
+          </Field>
         )}
-      </div>
 
-      <div className="flex flex-col gap-4">
-        <h3 className="text-sm font-semibold text-white">Results</h3>
+        <button
+          type="button"
+          onClick={run}
+          disabled={classify.isPending || !hasModels || (activeTab === 'text' ? !inputText.trim() : !datasetId)}
+          className="btn btn-primary min-h-11"
+        >
+          <Tags size={17} />
+          {classify.isPending ? 'Classifying...' : activeTab === 'text' ? 'Classify' : 'Classify dataset'}
+        </button>
+      </Panel>
 
+      <Panel title="Result" className="min-h-96">
         {!hasModels && !modelsLoading ? (
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-10 flex flex-col items-center justify-center text-center">
-            <h4 className="text-sm font-semibold text-white mb-2">No model exists yet</h4>
-            <p className="text-xs text-slate-400 mb-6">Empty state shown when no trained model is available</p>
-            <button
-              onClick={() => navigate('/models/train')}
-              className="px-5 py-2 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors"
-            >
-              Train model
-            </button>
+          <Empty
+            title="No model exists yet"
+            action={
+              <button type="button" onClick={() => navigate('/models/train')} className="btn btn-primary">
+                Train model
+              </button>
+            }
+          >
+            Train a model on a labeled dataset, then come back to classify text with it.
+          </Empty>
+        ) : classify.isPending ? (
+          <div className="flex-1 flex items-center" role="status">
+            <p className="reading font-voice text-2xl leading-relaxed">
+              {classify.variables?.mode === 'dataset' ? 'Reading the dataset, row by row' : classify.variables?.text}
+            </p>
           </div>
-        ) : results.length > 0 ? (
-          <div className="flex flex-col gap-4">
-            {results.map((r: any, idx: number) => {
-              const confPct = Math.round(r.confidence * 100)
-              return (
-                <div key={idx} className="bg-[#191c25] border border-[#252a36] rounded-xl p-4 flex flex-col gap-3">
-                  <span className="text-xs text-slate-300 font-medium truncate">{r.text}</span>
-                  <div className="flex items-center gap-4">
-                    <span className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#1d2744] text-[#748ffc] border border-[#2b3a69]">
-                      {r.predicted_label}
-                    </span>
-                    <div className="flex-1 h-2 bg-[#252a36] rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[#4f6bf5] rounded-full"
-                        style={{ width: `${confPct}%` }}
-                      />
-                    </div>
-                    <span className="text-xs font-bold text-white font-mono">{confPct}%</span>
-                  </div>
+        ) : single ? (
+          <div key={single.id || single.text} className="flex flex-col gap-8 flex-1">
+            <Voice text={single.text} entities={outcome?.reading?.entities} className="text-xl sm:text-2xl leading-relaxed!" />
+            <div className="swap-in flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-muted">Label</p>
+                <p className="text-3xl sm:text-4xl font-bold tracking-tight">{pretty(single.predicted_label)}</p>
+              </div>
+              <p className="text-right">
+                <span className="text-3xl sm:text-4xl font-bold">
+                  <CountUp value={Math.round(single.confidence * 100)} />%
+                </span>
+                <span className="block text-muted">confident</span>
+              </p>
+            </div>
+            <Bars
+              rows={Object.entries(single.probabilities || {})
+                .sort((a: any, b: any) => b[1] - a[1])
+                .map(([k, p]: any, i) => ({
+                  key: k,
+                  label: pretty(k),
+                  value: Math.round(p * 100),
+                  color: i === 0 ? '#6a83ff' : '#4a5577'
+                }))}
+            />
+            {outcome?.reading && (
+              <dl className="swap-in mt-auto pt-5 border-t border-line grid grid-cols-2 sm:grid-cols-3 gap-5" style={{ animationDelay: '160ms' }}>
+                <div>
+                  <dt className="mb-1 text-muted">Sentiment</dt>
+                  <dd>
+                    <SentimentBadge label={outcome.reading.sentiment_label} />
+                  </dd>
                 </div>
-              )
-            })}
+                <div>
+                  <dt className="mb-1 text-muted">Intent</dt>
+                  <dd>
+                    <Badge>{pretty(outcome.reading.intent)}</Badge>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="mb-1 text-muted">Marked in the text</dt>
+                  <dd className="font-medium">
+                    {outcome.reading.entities?.length
+                      ? `${outcome.reading.entities.length} ${outcome.reading.entities.length === 1 ? 'entity' : 'entities'}`
+                      : 'No entities'}
+                  </dd>
+                </div>
+              </dl>
+            )}
+          </div>
+        ) : batch.length ? (
+          <div className="flex flex-col gap-6">
+            <Bars
+              max={tallyRows[0][1]}
+              active={onlyLabel}
+              onPick={(k) => setOnlyLabel((p) => (p === k ? null : k))}
+              rows={tallyRows.map(([k, n]) => ({ key: k, label: pretty(k), value: n, note: String(n) }))}
+            />
+            <ul key={onlyLabel || 'all'} className="swap-in divide-y divide-line/60 border-t border-line max-h-[60dvh] overflow-y-auto pr-2">
+              {batch
+                .filter((r) => !onlyLabel || r.predicted_label === onlyLabel)
+                .map((r, i) => (
+                  <li key={r.id || i} className="py-3 flex flex-col sm:flex-row sm:items-center gap-x-5 gap-y-1.5">
+                    <Voice text={r.text} className="flex-1 min-w-0 text-[0.9375rem]" />
+                    <span className="flex items-center gap-3 shrink-0">
+                      <Badge tone="accent">{pretty(r.predicted_label)}</Badge>
+                      <span className="num w-10 text-right font-semibold">{Math.round(r.confidence * 100)}%</span>
+                    </span>
+                  </li>
+                ))}
+            </ul>
           </div>
         ) : (
-          <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-8 text-center text-xs text-slate-400">
-            Submit text or select a dataset above to run predictions.
-          </div>
+          <Empty title="Ready when you are">
+            The model picks a label and shows how sure it is. Names, dates and amounts get marked in the text.
+          </Empty>
         )}
-      </div>
+      </Panel>
     </div>
   )
 }

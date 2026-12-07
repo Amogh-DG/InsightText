@@ -9,12 +9,12 @@ import {
   Minus,
   Maximize2,
   Share2,
-  X,
   ExternalLink,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react'
 import { api } from '../api/client'
+import { Band, Modal, Segmented, SkeletonRows, Voice } from '../components/ui'
 
 interface SemanticNode {
   id: string
@@ -147,8 +147,9 @@ export const InsightGraph: React.FC = () => {
       }
     }
     updateDimensions()
-    window.addEventListener('resize', updateDimensions)
-    return () => window.removeEventListener('resize', updateDimensions)
+    const observer = new ResizeObserver(updateDimensions)
+    if (containerRef.current) observer.observe(containerRef.current)
+    return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
@@ -247,7 +248,7 @@ export const InsightGraph: React.FC = () => {
 
   const handleFitScreen = () => {
     if (fgRef.current) {
-      fgRef.current.zoomToFit(400, 40)
+      fgRef.current.zoomToFit(400, 72)
     }
   }
 
@@ -349,7 +350,7 @@ export const InsightGraph: React.FC = () => {
       if (shouldDrawLabel) {
         const baseFontSize = Math.max(7, Math.min(11, 8.5 / Math.sqrt(Math.max(0.5, globalScale))))
         const fontSize = isSelected || isHovered ? Math.max(9, baseFontSize * 1.1) : baseFontSize
-        ctx.font = `${fontSize}px Inter, sans-serif`
+        ctx.font = `${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'top'
         ctx.fillStyle = isSelected || isHovered ? '#ffffff' : '#94a3b8'
@@ -380,7 +381,7 @@ export const InsightGraph: React.FC = () => {
           ctx.stroke()
         }
         const fontSize = Math.max(7, Math.min(10, 8 / Math.sqrt(Math.max(0.6, globalScale))))
-        ctx.font = `${fontSize}px Inter, sans-serif`
+        ctx.font = `${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'top'
         ctx.fillStyle = isSelected || isHovered ? '#ffffff' : '#cbd5e1'
@@ -399,13 +400,13 @@ export const InsightGraph: React.FC = () => {
         ctx.stroke()
 
         const fontSize = Math.max(7, Math.min(9, 8 / Math.sqrt(Math.max(0.6, globalScale))))
-        ctx.font = `bold ${fontSize}px Inter, sans-serif`
+        ctx.font = `bold ${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillStyle = '#ffffff'
         ctx.fillText(truncateLabel(node.label, 34), node.x, y + 8)
 
-        ctx.font = `${Math.max(6, fontSize - 1)}px Inter, sans-serif`
+        ctx.font = `${Math.max(6, fontSize - 1)}px "Schibsted Grotesk Variable", sans-serif`
         ctx.fillStyle = '#6ee7b7'
         ctx.fillText(`${(node.row_count || 0).toLocaleString()} rows`, node.x, y + 16)
       } else if (node.type === 'model') {
@@ -438,13 +439,13 @@ export const InsightGraph: React.FC = () => {
         ctx.stroke()
 
         const fontSize = Math.max(7, Math.min(9, 8 / Math.sqrt(Math.max(0.6, globalScale))))
-        ctx.font = `bold ${fontSize}px Inter, sans-serif`
+        ctx.font = `bold ${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillStyle = '#ffffff'
         ctx.fillText(node.label, node.x, node.y)
 
-        ctx.font = `${Math.max(6, fontSize - 1)}px Inter, sans-serif`
+        ctx.font = `${Math.max(6, fontSize - 1)}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'top'
         ctx.fillStyle = node.deployed ? '#818cf8' : '#94a3b8'
@@ -468,14 +469,14 @@ export const InsightGraph: React.FC = () => {
 
         const lines = node.label.split('\n')
         const fontSize = Math.max(6.5, Math.min(8.5, 7.5 / Math.sqrt(Math.max(0.6, globalScale))))
-        ctx.font = `bold ${fontSize}px Inter, sans-serif`
+        ctx.font = `bold ${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillStyle = '#ffffff'
         ctx.fillText(truncateLabel(lines[0] || '', 34), node.x, y + 8)
 
         if (lines[1]) {
-          ctx.font = `${Math.max(6, fontSize - 1)}px Inter, sans-serif`
+          ctx.font = `${Math.max(6, fontSize - 1)}px "Schibsted Grotesk Variable", sans-serif`
           ctx.fillStyle = '#fbbf24'
           ctx.fillText(truncateLabel(lines[1], 34), node.x, y + 16)
         }
@@ -494,14 +495,14 @@ export const InsightGraph: React.FC = () => {
 
         const lines = node.label.split('\n')
         const fontSize = Math.max(6.5, Math.min(8.5, 7.5 / Math.sqrt(Math.max(0.6, globalScale))))
-        ctx.font = `bold ${fontSize}px Inter, sans-serif`
+        ctx.font = `bold ${fontSize}px "Schibsted Grotesk Variable", sans-serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
         ctx.fillStyle = '#ffffff'
         ctx.fillText(truncateLabel(lines[0] || 'Corrections', 34), node.x, y + 8)
 
         if (lines[1]) {
-          ctx.font = `${Math.max(6, fontSize - 1)}px Inter, sans-serif`
+          ctx.font = `${Math.max(6, fontSize - 1)}px "Schibsted Grotesk Variable", sans-serif`
           ctx.fillStyle = '#f87171'
           ctx.fillText(truncateLabel(lines[1], 34), node.x, y + 16)
         }
@@ -612,7 +613,7 @@ export const InsightGraph: React.FC = () => {
             const labelX = 0.25 * startX + 0.5 * curveMidX + 0.25 * tipX
             const labelY = 0.25 * startY + 0.5 * curveMidY + 0.25 * tipY
             const fontSize = Math.max(7, Math.min(9.5, 8 / Math.sqrt(Math.max(0.6, globalScale))))
-            ctx.font = `${fontSize}px Inter, sans-serif`
+            ctx.font = `${fontSize}px "Schibsted Grotesk Variable", sans-serif`
             ctx.textAlign = 'center'
             ctx.textBaseline = 'middle'
             const textWidth = ctx.measureText(curveLabel).width
@@ -661,7 +662,7 @@ export const InsightGraph: React.FC = () => {
           ctx.rotate(angle)
 
           const fontSize = Math.max(7, Math.min(9.5, 8 / Math.sqrt(Math.max(0.6, globalScale))))
-          ctx.font = `${fontSize}px Inter, sans-serif`
+          ctx.font = `${fontSize}px "Schibsted Grotesk Variable", sans-serif`
           ctx.textAlign = 'center'
           ctx.textBaseline = 'middle'
 
@@ -696,7 +697,7 @@ export const InsightGraph: React.FC = () => {
   const handleEngineStop = useCallback(() => {
     if (!hasInitialZoomFit.current && fgRef.current) {
       hasInitialZoomFit.current = true
-      fgRef.current.zoomToFit(400, 50)
+      fgRef.current.zoomToFit(400, 72)
     }
   }, [])
 
@@ -730,39 +731,24 @@ export const InsightGraph: React.FC = () => {
   }, [activeTab, memoizedGraphData, isPhysicsPaused])
 
   return (
-    <div className="flex flex-col gap-4 h-full max-w-[1600px] mx-auto pb-4">
-      <div>
-        <p className="text-xs text-slate-400">
-          {activeTab === 'semantic'
-            ? 'Shows how topics, categories and entities connect across your analyzed customer feedback.'
-            : 'Shows how users, datasets, model versions, predictions and feedback relate.'}
-        </p>
-      </div>
-
-      <div className="flex items-center gap-8 border-b border-[#212635]">
-        <button
-          onClick={() => setActiveTab('semantic')}
-          className={`pb-3 text-sm font-medium transition-colors relative ${
-            activeTab === 'semantic' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Semantic Network
-          {activeTab === 'semantic' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#4f6bf5] rounded-full" />
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('lineage')}
-          className={`pb-3 text-sm font-medium transition-colors relative ${
-            activeTab === 'lineage' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          System Lineage
-          {activeTab === 'lineage' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#4f6bf5] rounded-full" />
-          )}
-        </button>
-      </div>
+    <div className="flex flex-col gap-5 flex-1">
+      <Band className="pt-3! flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="max-w-[60ch] text-base text-accent-soft">
+            {activeTab === 'semantic'
+              ? 'How topics, categories and entities connect across your analyzed customer feedback.'
+              : 'How users, datasets, model versions, predictions and feedback relate.'}
+          </p>
+          <Segmented
+            label="Graph"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'semantic', label: 'Semantic network' },
+              { value: 'lineage', label: 'System lineage' }
+            ]}
+          />
+        </div>
 
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
@@ -774,7 +760,7 @@ export const InsightGraph: React.FC = () => {
               }
             }}
             disabled={activeTab === 'lineage'}
-            className="px-3.5 py-1.5 text-xs bg-[#191c25] border border-[#252a36] rounded-lg text-slate-200 focus:outline-none focus:border-[#4f6bf5] min-w-[180px] disabled:opacity-70"
+            className="px-3.5 py-1.5 text-sm bg-raised border border-line rounded-lg text-fg focus:outline-none focus:border-accent-soft min-w-[180px] disabled:opacity-70"
           >
             {activeTab === 'semantic' ? (
               (datasets || []).map((d: any) => (
@@ -788,13 +774,13 @@ export const InsightGraph: React.FC = () => {
           </select>
 
           <div className="relative">
-            <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
               type="text"
               placeholder="Find a node"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3.5 py-1.5 text-xs bg-[#191c25] border border-[#252a36] rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#4f6bf5] w-48"
+              className="pl-8 pr-3.5 py-1.5 text-sm bg-raised border border-line rounded-lg text-fg focus:outline-none focus:border-accent-soft w-48"
             />
           </div>
 
@@ -803,10 +789,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSemanticFilters((f) => ({ ...f, topic: !f.topic }))}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
                   semanticFilters.topic
                     ? 'bg-[#1e2442] text-[#818cf8] border-[#374174]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#4f46e5]" />
@@ -815,10 +801,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSemanticFilters((f) => ({ ...f, category: !f.category }))}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
                   semanticFilters.category
                     ? 'bg-[#132c22] text-[#34d399] border-[#1b4332]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#10b981]" />
@@ -827,10 +813,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSemanticFilters((f) => ({ ...f, entity: !f.entity }))}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
                   semanticFilters.entity
                     ? 'bg-[#332712] text-[#fbbf24] border-[#523e1b]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#f59e0b]" />
@@ -842,10 +828,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLineageFilters((f) => ({ ...f, user: !f.user }))}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium border transition-colors ${
                   lineageFilters.user
                     ? 'bg-[#1c2438] text-[#93c5fd] border-[#2b3a5d]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#3b82f6]" />
@@ -854,10 +840,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLineageFilters((f) => ({ ...f, dataset: !f.dataset }))}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium border transition-colors ${
                   lineageFilters.dataset
                     ? 'bg-[#132c22] text-[#34d399] border-[#1b4332]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-sm bg-[#10b981]" />
@@ -866,10 +852,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLineageFilters((f) => ({ ...f, model: !f.model }))}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium border transition-colors ${
                   lineageFilters.model
                     ? 'bg-[#1e2442] text-[#818cf8] border-[#374174]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#6366f1]" />
@@ -878,10 +864,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLineageFilters((f) => ({ ...f, prediction: !f.prediction }))}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium border transition-colors ${
                   lineageFilters.prediction
                     ? 'bg-[#332712] text-[#fbbf24] border-[#523e1b]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#f59e0b]" />
@@ -890,10 +876,10 @@ export const InsightGraph: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setLineageFilters((f) => ({ ...f, feedback: !f.feedback }))}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors ${
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-sm font-medium border transition-colors ${
                   lineageFilters.feedback
                     ? 'bg-[#33181b] text-[#f87171] border-[#53262b]'
-                    : 'bg-[#151821] text-slate-500 border-[#252a36]'
+                    : 'bg-black/25 text-muted border-line'
                 }`}
               >
                 <span className="w-2 h-2 rounded-sm bg-[#ef4444]" />
@@ -904,27 +890,30 @@ export const InsightGraph: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-[#252a36] rounded-lg bg-[#191c25] overflow-hidden">
+          <div className="flex items-center border border-line rounded-lg bg-raised overflow-hidden">
             <button
               onClick={handleZoomIn}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-[#252a36] transition-colors"
+              className="p-1.5 text-soft hover:text-white hover:bg-line transition-colors"
               title="Zoom in"
+              aria-label="Zoom in"
             >
               <Plus size={15} />
             </button>
-            <div className="w-[1px] h-4 bg-[#252a36]" />
+            <div className="w-[1px] h-4 bg-line" />
             <button
               onClick={handleZoomOut}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-[#252a36] transition-colors"
+              className="p-1.5 text-soft hover:text-white hover:bg-line transition-colors"
               title="Zoom out"
+              aria-label="Zoom out"
             >
               <Minus size={15} />
             </button>
-            <div className="w-[1px] h-4 bg-[#252a36]" />
+            <div className="w-[1px] h-4 bg-line" />
             <button
               onClick={handleFitScreen}
-              className="p-1.5 text-slate-300 hover:text-white hover:bg-[#252a36] transition-colors"
+              className="p-1.5 text-soft hover:text-white hover:bg-line transition-colors"
               title="Fit to screen"
+              aria-label="Fit to screen"
             >
               <Maximize2 size={15} />
             </button>
@@ -932,51 +921,53 @@ export const InsightGraph: React.FC = () => {
 
           <button
             onClick={togglePhysics}
-            className="flex items-center gap-2 px-3 py-1.5 bg-[#191c25] border border-[#252a36] rounded-lg text-xs text-slate-300 hover:text-white transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 bg-raised border border-line rounded-lg text-sm text-soft hover:text-white transition-colors"
           >
             <div
               className={`w-3.5 h-3.5 rounded-full transition-colors ${
                 isPhysicsPaused ? 'bg-[#f59e0b]' : 'bg-[#10b981]'
               }`}
             />
-            <span>Pause physics</span>
+            <span>{isPhysicsPaused ? 'Resume motion' : 'Pause motion'}</span>
           </button>
         </div>
       </div>
 
-      <div className="flex gap-5 flex-1 min-h-[580px]">
+      </Band>
+
+      <div className="flex flex-col xl:flex-row gap-5 flex-1 xl:min-h-[560px]">
         <div
           ref={containerRef}
           onMouseMove={handleCanvasMouseMove}
-          className="relative flex-1 bg-[#141720] rounded-xl border border-[#212635] overflow-hidden"
+          className="relative xl:flex-1 min-w-0 h-[62dvh] xl:h-auto bg-[#0b0e17] rounded-[14px] overflow-hidden"
           style={{
-            backgroundImage: 'radial-gradient(circle, #222736 1px, transparent 1px)',
+            backgroundImage: 'radial-gradient(circle, #1d2435 1px, transparent 1px)',
             backgroundSize: '24px 24px'
           }}
         >
           {isCurrentLoading ? (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#141720]/80 z-20">
-              <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#4f6bf5]"></div>
+            <div className="absolute inset-0 flex items-center justify-center bg-black/20/80 z-20">
+              <div role="status" aria-label="Loading graph" className="skeleton h-3 w-40" />
             </div>
           ) : isCurrentError ? (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center z-20">
               <h3 className="text-sm font-semibold text-rose-400 mb-1">Failed to load graph</h3>
-              <p className="text-xs text-slate-400">Ensure semantic analysis has run for this dataset.</p>
+              <p className="text-sm text-muted">Ensure semantic analysis has run for this dataset.</p>
             </div>
           ) : isCurrentEmpty ? (
             <div className="absolute inset-0 flex items-center justify-center p-6 z-20">
-              <div className="bg-[#191c25] border border-[#252a36] rounded-2xl p-8 max-w-md text-center flex flex-col items-center shadow-2xl">
+              <div className="bg-raised border border-line rounded-2xl p-8 max-w-md text-center flex flex-col items-center shadow-2xl">
                 <div className="w-12 h-12 rounded-xl bg-[#202538] flex items-center justify-center text-[#818cf8] mb-4">
                   <Share2 size={24} />
                 </div>
                 <h3 className="text-base font-semibold text-white mb-2">No graph yet</h3>
-                <p className="text-xs text-slate-400 mb-6 leading-relaxed">
+                <p className="text-sm text-muted mb-6 leading-relaxed">
                   The graph appears after data is analyzed. Run a semantic analysis on a dataset to see how
                   topics, categories and entities connect.
                 </p>
                 <button
                   onClick={() => navigate('/analysis')}
-                  className="px-5 py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors"
+                  className="px-5 py-2.5 bg-accent hover:bg-accent-deep text-white text-sm font-medium rounded-lg transition-colors"
                 >
                   Go to Semantic Analysis
                 </button>
@@ -1027,14 +1018,14 @@ export const InsightGraph: React.FC = () => {
 
           {hoveredNode && activeTab === 'semantic' && (
             <div
-              className="absolute z-30 pointer-events-none bg-[#191c25] border border-[#2b3347] rounded-lg p-3 shadow-xl text-xs max-w-xs"
+              className="absolute z-30 pointer-events-none bg-raised border border-[#2b3347] rounded-lg p-3 shadow-xl text-sm max-w-xs"
               style={{
                 left: Math.min(cursorPos.x + 12, dimensions.width - 200),
                 top: Math.max(cursorPos.y - 60, 10)
               }}
             >
               <div className="font-semibold text-white">{hoveredNode.label}</div>
-              <div className="text-slate-400 capitalize mt-0.5">
+              <div className="text-muted capitalize mt-0.5">
                 {hoveredNode.type} · {(hoveredNode.document_count || 0).toLocaleString()} documents
               </div>
               {hoveredNode.sentiment && (
@@ -1045,7 +1036,7 @@ export const InsightGraph: React.FC = () => {
             </div>
           )}
 
-          <div className="absolute bottom-3 left-4 bg-[#141720]/90 border border-[#252a36] rounded-lg px-4 py-2 flex items-center gap-4 text-[11px] text-slate-400 backdrop-blur-sm z-10">
+          <div className="absolute bottom-3 inset-x-3 sm:right-auto bg-[#0b0e17]/90 rounded-lg px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.8125rem] text-muted z-10">
             {activeTab === 'semantic' ? (
               <>
                 <div className="flex items-center gap-1.5">
@@ -1060,7 +1051,7 @@ export const InsightGraph: React.FC = () => {
                   <span className="w-2 h-2 rounded-full bg-[#f59e0b]" />
                   <span>Entity</span>
                 </div>
-                <span className="text-slate-600">·</span>
+                
                 <span>Size = documents · Edge width = shared documents</span>
               </>
             ) : (
@@ -1085,19 +1076,19 @@ export const InsightGraph: React.FC = () => {
                   <span className="w-2 h-2 rounded-sm bg-[#ef4444]" />
                   <span>Feedback</span>
                 </div>
-                <span className="text-slate-600">·</span>
+                
                 <span>Glow = deployed model</span>
               </>
             )}
           </div>
         </div>
 
-        <div className="w-80 flex-shrink-0 bg-[#161922] border border-[#252a36] rounded-xl p-5 flex flex-col justify-between overflow-y-auto">
+        <div className="panel xl:w-80 xl:shrink-0 p-5 flex flex-col overflow-y-auto">
           {activeTab === 'semantic' ? (
             !selectedNode ? (
               <div className="flex flex-col gap-2">
                 <h3 className="text-sm font-semibold text-white">Details</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   Select a node in the graph to see its type, document count, connections and sentiment.
                 </p>
               </div>
@@ -1108,7 +1099,7 @@ export const InsightGraph: React.FC = () => {
                     <h3 className="text-base font-bold text-white tracking-tight">{selectedNode.label}</h3>
                   </div>
                   <span
-                    className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full capitalize border ${
+                    className={`text-[0.8125rem] font-medium px-2.5 py-0.5 rounded-full capitalize border ${
                       selectedNode.type === 'topic'
                         ? 'bg-[#212442] text-[#818cf8] border-[#363a69]'
                         : selectedNode.type === 'category'
@@ -1121,14 +1112,14 @@ export const InsightGraph: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">Documents</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">Documents</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {(selectedNode.document_count || 0).toLocaleString()}
                     </div>
                   </div>
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">Connections</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">Connections</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {selectedNode.connection_count || connectedSemanticNeighbors.length}
                     </div>
@@ -1137,8 +1128,8 @@ export const InsightGraph: React.FC = () => {
 
                 {selectedNode.sentiment && (
                   <div className="flex flex-col gap-2">
-                    <span className="text-xs font-medium text-slate-300">Sentiment</span>
-                    <div className="w-full h-2.5 bg-[#212635] rounded-full overflow-hidden flex">
+                    <span className="text-sm font-medium text-soft">Sentiment</span>
+                    <div className="w-full h-2.5 bg-line rounded-full overflow-hidden flex">
                       <div
                         className="bg-[#ef4444]"
                         style={{ width: `${selectedNode.sentiment.negative}%` }}
@@ -1155,7 +1146,7 @@ export const InsightGraph: React.FC = () => {
                         title={`Positive: ${selectedNode.sentiment.positive}%`}
                       />
                     </div>
-                    <span className="text-[11px] text-slate-400">
+                    <span className="text-[0.8125rem] text-muted">
                       {selectedNode.sentiment.negative}% negative · {selectedNode.sentiment.neutral}% neutral ·{' '}
                       {selectedNode.sentiment.positive}% positive
                     </span>
@@ -1163,12 +1154,12 @@ export const InsightGraph: React.FC = () => {
                 )}
 
                 <div className="flex flex-col gap-2.5">
-                  <span className="text-xs font-medium text-slate-300">
+                  <span className="text-sm font-medium text-soft">
                     Connected nodes · shared documents
                   </span>
                   <div className="flex flex-col gap-2 max-h-56 overflow-y-auto pr-1">
                     {connectedSemanticNeighbors.length === 0 ? (
-                      <span className="text-xs text-slate-500 py-2">No connected nodes found.</span>
+                      <span className="text-sm text-muted py-2">No connected nodes found.</span>
                     ) : (
                       connectedSemanticNeighbors.map(({ node: neighbor, sharedDocs }) => {
                         const maxDocs = connectedSemanticNeighbors[0]?.sharedDocs || 1
@@ -1179,7 +1170,7 @@ export const InsightGraph: React.FC = () => {
                             onClick={() => setSelectedNodeId(neighbor.id)}
                             className="flex flex-col gap-1 cursor-pointer hover:bg-[#1a1e2b] p-1.5 rounded-lg transition-colors"
                           >
-                            <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center justify-between text-sm">
                               <div className="flex items-center gap-1.5 truncate max-w-[190px]">
                                 <span
                                   className={`w-2 h-2 rounded-full flex-shrink-0 ${
@@ -1190,15 +1181,15 @@ export const InsightGraph: React.FC = () => {
                                       : 'bg-[#f59e0b]'
                                   }`}
                                 />
-                                <span className="text-slate-200 truncate">{neighbor.label}</span>
+                                <span className="text-fg truncate">{neighbor.label}</span>
                               </div>
-                              <span className="text-slate-400 font-mono text-[11px]">
+                              <span className="text-muted num text-[0.8125rem]">
                                 {sharedDocs.toLocaleString()}
                               </span>
                             </div>
-                            <div className="w-full h-1 bg-[#212635] rounded-full overflow-hidden">
+                            <div className="w-full h-1 bg-line rounded-full overflow-hidden">
                               <div
-                                className="h-full bg-[#4f6bf5] rounded-full"
+                                className="h-full bg-accent rounded-full"
                                 style={{ width: `${barPct}%` }}
                               />
                             </div>
@@ -1215,7 +1206,7 @@ export const InsightGraph: React.FC = () => {
                       setDocPage(1)
                       setIsDocModalOpen(true)
                     }}
-                    className="w-full py-2.5 bg-[#252a36] hover:bg-[#2f3544] text-slate-200 hover:text-white text-xs font-medium rounded-lg transition-colors"
+                    className="w-full py-2.5 bg-line hover:bg-[#2f3544] text-fg hover:text-white text-sm font-medium rounded-lg transition-colors"
                   >
                     View documents
                   </button>
@@ -1226,7 +1217,7 @@ export const InsightGraph: React.FC = () => {
             !selectedNode ? (
               <div className="flex flex-col gap-2">
                 <h3 className="text-sm font-semibold text-white">Details</h3>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   Select a node in the lineage graph to inspect users, datasets, models, predictions or
                   feedback.
                 </p>
@@ -1238,36 +1229,36 @@ export const InsightGraph: React.FC = () => {
                     <h3 className="text-base font-bold text-white tracking-tight">
                       {selectedNode.name || 'Model'} {selectedNode.label}
                     </h3>
-                    <p className="text-xs text-slate-400 mt-0.5">
+                    <p className="text-sm text-muted mt-0.5">
                       {selectedNode.algorithm} · {selectedNode.feature_type} features
                     </p>
                   </div>
                   {selectedNode.deployed && (
-                    <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#132c22] text-[#34d399] border border-[#1b4332]">
+                    <span className="text-[0.8125rem] font-medium px-2 py-0.5 rounded-full bg-[#132c22] text-[#34d399] border border-[#1b4332]">
                       Deployed
                     </span>
                   )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">F1</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">F1</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {selectedNode.f1 !== null && selectedNode.f1 !== undefined
                         ? selectedNode.f1.toFixed(2)
                         : '—'}
                     </div>
                     <span
-                      className={`text-[10px] block mt-1 ${
-                        selectedNode.f1 && selectedNode.f1 >= 0.85 ? 'text-[#34d399]' : 'text-slate-500'
+                      className={`text-[0.8125rem] block mt-1 ${
+                        selectedNode.f1 && selectedNode.f1 >= 0.85 ? 'text-[#34d399]' : 'text-muted'
                       }`}
                     >
                       {selectedNode.f1 && selectedNode.f1 >= 0.85 ? 'Target 0.85 met' : 'Target 0.85'}
                     </span>
                   </div>
 
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">Accuracy</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">Accuracy</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {selectedNode.accuracy !== null && selectedNode.accuracy !== undefined
                         ? selectedNode.accuracy.toFixed(2)
@@ -1275,8 +1266,8 @@ export const InsightGraph: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">Precision</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">Precision</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {selectedNode.precision !== null && selectedNode.precision !== undefined
                         ? selectedNode.precision.toFixed(2)
@@ -1284,8 +1275,8 @@ export const InsightGraph: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="bg-[#12141c] border border-[#212635] rounded-lg p-3">
-                    <span className="text-[11px] text-slate-400">Recall</span>
+                  <div className="bg-black/20 border border-line rounded-lg p-3">
+                    <span className="text-[0.8125rem] text-muted">Recall</span>
                     <div className="text-xl font-bold text-white mt-1">
                       {selectedNode.recall !== null && selectedNode.recall !== undefined
                         ? selectedNode.recall.toFixed(2)
@@ -1294,18 +1285,18 @@ export const InsightGraph: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-2.5 text-xs">
-                  <div className="flex justify-between py-1 border-b border-[#212635]">
-                    <span className="text-slate-400">Trained on</span>
-                    <span className="text-slate-200 font-medium">{selectedNode.trained_on || 'Dataset'}</span>
+                <div className="flex flex-col gap-2.5 text-sm">
+                  <div className="flex justify-between py-1 border-b border-line">
+                    <span className="text-muted">Trained on</span>
+                    <span className="text-fg font-medium">{selectedNode.trained_on || 'Dataset'}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-[#212635]">
-                    <span className="text-slate-400">Created by</span>
-                    <span className="text-slate-200 font-medium">{selectedNode.created_by || 'Admin'}</span>
+                  <div className="flex justify-between py-1 border-b border-line">
+                    <span className="text-muted">Created by</span>
+                    <span className="text-fg font-medium">{selectedNode.created_by || 'Admin'}</span>
                   </div>
-                  <div className="flex justify-between py-1 border-b border-[#212635]">
-                    <span className="text-slate-400">Status</span>
-                    <span className="text-slate-200 font-medium capitalize">{selectedNode.status || 'trained'}</span>
+                  <div className="flex justify-between py-1 border-b border-line">
+                    <span className="text-muted">Status</span>
+                    <span className="text-fg font-medium capitalize">{selectedNode.status || 'trained'}</span>
                   </div>
                 </div>
 
@@ -1315,7 +1306,7 @@ export const InsightGraph: React.FC = () => {
                       const mId = selectedNode.model_id || selectedNode.id.replace('model_', '')
                       navigate(`/models/evaluate?id=${mId}`)
                     }}
-                    className="w-full py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-2.5 bg-accent hover:bg-accent-deep text-white text-sm font-medium rounded-lg transition-colors flex items-center justify-center gap-2"
                   >
                     <span>Open evaluation</span>
                     <ExternalLink size={14} />
@@ -1326,41 +1317,41 @@ export const InsightGraph: React.FC = () => {
               <div className="flex flex-col gap-4">
                 <div className="flex items-start justify-between">
                   <h3 className="text-base font-bold text-white">{selectedNode.label}</h3>
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-[#1e244a] text-[#818cf8] capitalize border border-[#374174]">
+                  <span className="text-[0.8125rem] font-medium px-2 py-0.5 rounded-full bg-[#1e244a] text-[#818cf8] capitalize border border-[#374174]">
                     {selectedNode.type}
                   </span>
                 </div>
                 {selectedNode.type === 'dataset' && (
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-[#212635]">
-                      <span className="text-slate-400">Rows</span>
-                      <span className="text-slate-200 font-mono">
+                  <div className="flex flex-col gap-2 text-sm">
+                    <div className="flex justify-between py-1 border-b border-line">
+                      <span className="text-muted">Rows</span>
+                      <span className="text-fg num">
                         {(selectedNode.row_count || 0).toLocaleString()}
                       </span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-[#212635]">
-                      <span className="text-slate-400">Source</span>
-                      <span className="text-slate-200 capitalize">{selectedNode.source || 'upload'}</span>
+                    <div className="flex justify-between py-1 border-b border-line">
+                      <span className="text-muted">Source</span>
+                      <span className="text-fg capitalize">{selectedNode.source || 'upload'}</span>
                     </div>
                   </div>
                 )}
                 {selectedNode.type === 'user' && (
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-[#212635]">
-                      <span className="text-slate-400">Email</span>
-                      <span className="text-slate-200 font-mono">{selectedNode.email}</span>
+                  <div className="flex flex-col gap-2 text-sm">
+                    <div className="flex justify-between py-1 border-b border-line">
+                      <span className="text-muted">Email</span>
+                      <span className="text-fg num">{selectedNode.email}</span>
                     </div>
-                    <div className="flex justify-between py-1 border-b border-[#212635]">
-                      <span className="text-slate-400">Role</span>
-                      <span className="text-slate-200 capitalize">{selectedNode.role}</span>
+                    <div className="flex justify-between py-1 border-b border-line">
+                      <span className="text-muted">Role</span>
+                      <span className="text-fg capitalize">{selectedNode.role}</span>
                     </div>
                   </div>
                 )}
                 {(selectedNode.type === 'prediction' || selectedNode.type === 'feedback') && (
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-[#212635]">
-                      <span className="text-slate-400">Volume</span>
-                      <span className="text-slate-200 font-mono">
+                  <div className="flex flex-col gap-2 text-sm">
+                    <div className="flex justify-between py-1 border-b border-line">
+                      <span className="text-muted">Volume</span>
+                      <span className="text-fg num">
                         {(selectedNode.count || 0).toLocaleString()}
                       </span>
                     </div>
@@ -1373,38 +1364,25 @@ export const InsightGraph: React.FC = () => {
       </div>
 
       {isDocModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#161922] border border-[#252a36] rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-5 border-b border-[#212635] flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  Documents for "{selectedNode?.label}"
-                </h3>
-                <span className="text-[11px] text-slate-400 capitalize">
-                  {selectedNode?.type} · {nodeDocsData?.total || 0} matching documents
-                </span>
-              </div>
-              <button
-                onClick={() => setIsDocModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-[#252a36] transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
+        <Modal
+          width="max-w-2xl"
+          onClose={() => setIsDocModalOpen(false)}
+          title={`Documents for “${selectedNode?.label}”`}
+          subtitle={`${nodeDocsData?.total || 0} matching documents`}
+        >
             <div className="p-5 overflow-y-auto flex-1 flex flex-col gap-3">
               {isNodeDocsLoading ? (
-                <div className="py-16 text-center text-xs text-slate-400">Loading snippets...</div>
+                <SkeletonRows />
               ) : !nodeDocsData || nodeDocsData.documents.length === 0 ? (
-                <div className="py-16 text-center text-xs text-slate-400">No documents found.</div>
+                <div className="py-16 text-center text-sm text-muted">No documents found.</div>
               ) : (
                 nodeDocsData.documents.map((doc: any) => (
                   <div
                     key={doc.id}
-                    className="p-3.5 bg-[#12141c] border border-[#212635] rounded-xl flex flex-col gap-2"
+                    className="p-3.5 bg-black/20 border border-line rounded-xl flex flex-col gap-2"
                   >
-                    <p className="text-xs text-slate-200 leading-relaxed">{doc.snippet}</p>
-                    <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                    <Voice text={doc.snippet} className="text-base" />
+                    <div className="flex items-center gap-2 flex-wrap text-[0.8125rem]">
                       {doc.label && (
                         <span className="px-2 py-0.5 rounded bg-[#132c22] text-[#34d399] border border-[#1b4332]">
                           {doc.label}
@@ -1417,16 +1395,16 @@ export const InsightGraph: React.FC = () => {
                               ? 'bg-[#132c22] text-[#34d399] border-[#1b4332]'
                               : doc.sentiment === 'Negative'
                               ? 'bg-[#33181b] text-[#f87171] border-[#53262b]'
-                              : 'bg-[#1e2338] text-slate-300 border-[#2b334e]'
+                              : 'bg-[#1e2338] text-soft border-[#2b334e]'
                           }`}
                         >
                           {doc.sentiment}
                         </span>
                       )}
                       {doc.confidence !== null && (
-                        <span className="text-slate-400 font-mono">{doc.confidence}%</span>
+                        <span className="text-muted num">{doc.confidence}%</span>
                       )}
-                      {doc.timestamp && <span className="text-slate-500 font-mono ml-auto">{doc.timestamp}</span>}
+                      {doc.timestamp && <span className="text-muted num ml-auto">{doc.timestamp}</span>}
                     </div>
                   </div>
                 ))
@@ -1434,7 +1412,7 @@ export const InsightGraph: React.FC = () => {
             </div>
 
             {nodeDocsData && nodeDocsData.total > 8 && (
-              <div className="p-4 border-t border-[#212635] flex items-center justify-between text-xs text-slate-400 bg-[#141720]">
+              <div className="p-4 border-t border-line flex items-center justify-between text-sm text-muted bg-black/20">
                 <span>
                   Page {docPage} of {Math.ceil(nodeDocsData.total / 8)}
                 </span>
@@ -1442,7 +1420,7 @@ export const InsightGraph: React.FC = () => {
                   <button
                     onClick={() => setDocPage((p) => Math.max(1, p - 1))}
                     disabled={docPage === 1}
-                    className="px-3 py-1 bg-[#191c25] border border-[#252a36] rounded text-slate-300 disabled:opacity-40 flex items-center gap-1 hover:bg-[#252a36]"
+                    className="px-3 py-1 bg-raised border border-line rounded text-soft disabled:opacity-40 flex items-center gap-1 hover:bg-line"
                   >
                     <ChevronLeft size={14} />
                     <span>Previous</span>
@@ -1450,7 +1428,7 @@ export const InsightGraph: React.FC = () => {
                   <button
                     onClick={() => setDocPage((p) => p + 1)}
                     disabled={docPage * 8 >= nodeDocsData.total}
-                    className="px-3 py-1 bg-[#191c25] border border-[#252a36] rounded text-slate-300 disabled:opacity-40 flex items-center gap-1 hover:bg-[#252a36]"
+                    className="px-3 py-1 bg-raised border border-line rounded text-soft disabled:opacity-40 flex items-center gap-1 hover:bg-line"
                   >
                     <span>Next</span>
                     <ChevronRight size={14} />
@@ -1458,8 +1436,7 @@ export const InsightGraph: React.FC = () => {
                 </div>
               </div>
             )}
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   )

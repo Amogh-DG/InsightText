@@ -1,203 +1,263 @@
-import React from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import React, { useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { RefreshCw, Rocket } from 'lucide-react'
 import { api } from '../api/client'
+import { useToast } from '../components/Toast'
+import { Band, CountUp, Empty, ModelStatus, PageSkeleton, Panel } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { formatDate, pretty, TARGET_F1 } from '../lib/format'
 
 export const ModelEvaluation: React.FC = () => {
-  const [searchParams] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const { hasRole } = useAuth()
+  const toast = useToast()
   const queryClient = useQueryClient()
-  const modelIdFromUrl = searchParams.get('id')
+  const [cell, setCell] = useState<[number, number] | null>(null)
 
-  const { data: models } = useQuery({
-    queryKey: ['models'],
-    queryFn: () => api.models.list()
-  })
+  const { data: models, isLoading } = useQuery({ queryKey: ['models'], queryFn: () => api.models.list() })
+  const { data: datasets } = useQuery({ queryKey: ['datasets'], queryFn: () => api.datasets.list() })
 
-  const currentModel = models?.find((m: any) =>
-    modelIdFromUrl ? m.id === modelIdFromUrl : m.status === 'deployed'
-  ) || models?.[0]
+  const wanted = params.get('id')
+  const model =
+    models?.find((m: any) => (wanted ? m.id === wanted : m.status === 'deployed')) || models?.[0]
 
-  const { data: evaluation } = useQuery({
-    queryKey: ['modelEvaluation', currentModel?.id],
-    queryFn: () => (currentModel?.id ? api.models.evaluate(currentModel.id) : null),
-    enabled: !!currentModel?.id
-  })
-
-  const deployMutation = useMutation({
-    mutationFn: () => api.models.deploy(currentModel.id),
+  const deploy = useMutation({
+    mutationFn: () => api.models.deploy(model.id),
     onSuccess: () => {
+      toast(`${model.name} ${model.version} is now in use`)
       queryClient.invalidateQueries({ queryKey: ['models'] })
       queryClient.invalidateQueries({ queryKey: ['dashboardSummary'] })
-    }
+    },
+    onError: (err: any) => toast(err?.message || 'The model could not be deployed', 'error')
   })
 
-  if (!currentModel) {
+  if (isLoading) return <PageSkeleton />
+  if (!model) {
     return (
-      <div className="py-20 text-center text-slate-400">
-        No models found. Go to Train Model to create one.
-      </div>
+      <Empty
+        title="No models yet"
+        action={
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/models')}>
+            Train a model
+          </button>
+        }
+      >
+        Scores and mistakes show up here after the first training run.
+      </Empty>
     )
   }
 
-  const m = currentModel.metrics || {}
-  const acc = evaluation?.accuracy ?? m.accuracy ?? 0.89
-  const prec = evaluation?.precision ?? m.precision ?? 0.88
-  const rec = evaluation?.recall ?? m.recall ?? 0.86
-  const f1 = evaluation?.f1 ?? m.f1 ?? 0.87
+  const metrics = model.metrics || {}
+  const f1: number | undefined = metrics.f1
+  const matrix: number[][] = metrics.confusion_matrix?.matrix || []
+  const labels: string[] = metrics.confusion_matrix?.labels || []
+  const perClass = Object.entries(metrics.per_class_report || {}) as [string, any][]
+  const maxVal = Math.max(1, ...matrix.flat())
+  const total = matrix.flat().reduce((a, b) => a + b, 0)
+  const wrong = total - matrix.reduce((a, row, i) => a + (row[i] || 0), 0)
+  const dataset = datasets?.find((d: any) => d.id === model.dataset_id)
 
-  const targetMet = f1 >= 0.85
-
-  const defaultMatrix = [
-    [92, 4, 3, 1],
-    [5, 88, 4, 3],
-    [3, 6, 85, 6],
-    [1, 2, 5, 91]
-  ]
-
-  const matrixData = evaluation?.confusion_matrix?.matrix || m.confusion_matrix?.matrix || defaultMatrix
-  const matrixLabels = evaluation?.confusion_matrix?.labels || m.confusion_matrix?.labels || ['Billing', 'Delivery', 'Product quality', 'Support']
-
-  const defaultPerClass: Record<string, any> = {
-    Billing: { precision: 0.91, recall: 0.92, f1: 0.91, support: 1840 },
-    Delivery: { precision: 0.88, recall: 0.88, f1: 0.88, support: 1520 },
-    'Product quality': { precision: 0.87, recall: 0.85, f1: 0.86, support: 1210 },
-    Support: { precision: 0.84, recall: 0.91, f1: 0.87, support: 980 }
+  const describe = () => {
+    if (!cell) return total ? `${wrong} of ${total} test messages got the wrong label. Hover or tap a cell for details.` : ''
+    const [r, c] = cell
+    const n = matrix[r][c]
+    return r === c
+      ? `${n} ${pretty(labels[r])} messages labeled correctly`
+      : `${n} ${pretty(labels[r])} messages mistaken for ${pretty(labels[c])}`
   }
 
-  const perClass = evaluation?.per_class_report || m.per_class_report || defaultPerClass
-
-  const maxVal = Math.max(...matrixData.flat())
-
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <h2 className="text-xl font-bold text-white tracking-tight">{currentModel.name}</h2>
-          <span className="px-2 py-0.5 rounded text-xs font-mono bg-[#1d2744] text-[#748ffc] border border-[#2b3a69]">
-            {currentModel.version}
-          </span>
-          {currentModel.status === 'deployed' && (
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#132c22] text-[#34d399]">
-              Deployed
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => navigate('/models/train')}
-            className="px-4 py-2 bg-[#252a36] hover:bg-[#2e3444] text-slate-200 text-xs font-medium rounded-lg transition-colors"
-          >
-            Retrain
-          </button>
-          {hasRole('data_scientist') && currentModel.status !== 'deployed' && (
-            <button
-              onClick={() => deployMutation.mutate()}
-              disabled={deployMutation.isPending}
-              className="px-5 py-2 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50"
+    <div className="flex flex-col gap-6 flex-1">
+      <Band className="pt-3!">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            <select
+              aria-label="Model"
+              value={model.id}
+              onChange={(e) => {
+                setCell(null)
+                setParams({ id: e.target.value }, { replace: true })
+              }}
+              className="field w-auto! max-w-full font-semibold text-base"
             >
-              {deployMutation.isPending ? 'Deploying...' : 'Deploy'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-4 gap-5">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Accuracy</span>
-          <div className="text-3xl font-bold text-white mt-2">{acc.toFixed(2)}</div>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Precision</span>
-          <div className="text-3xl font-bold text-white mt-2">{prec.toFixed(2)}</div>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">Recall</span>
-          <div className="text-3xl font-bold text-white mt-2">{rec.toFixed(2)}</div>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-5">
-          <span className="text-xs text-slate-400 font-medium">F1 score</span>
-          <div className="text-3xl font-bold text-white mt-2">{f1.toFixed(2)}</div>
-          <div className="w-full h-1.5 bg-[#252a36] rounded-full overflow-hidden mt-2 mb-1.5">
-            <div
-              className={`h-full rounded-full ${targetMet ? 'bg-[#4f6bf5]' : 'bg-[#f87171]'}`}
-              style={{ width: `${Math.min(100, f1 * 100)}%` }}
-            />
-          </div>
-          <span className={`text-[11px] font-medium ${targetMet ? 'text-[#34d399]' : 'text-[#f87171]'}`}>
-            {targetMet ? 'Target 0.85 met' : 'Below target 0.85'}
-          </span>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-6">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6 flex flex-col justify-between">
-          <div>
-            <h3 className="text-xs font-semibold text-white mb-6">Confusion matrix</h3>
-            <div
-              className="grid gap-2 mb-6"
-              style={{ gridTemplateColumns: `repeat(${matrixData.length}, minmax(0, 1fr))` }}
-            >
-              {matrixData.map((row: number[], rIdx: number) =>
-                row.map((val: number, cIdx: number) => {
-                  const isDiagonal = rIdx === cIdx
-                  const intensity = val / (maxVal || 1)
-                  const bgColor = isDiagonal
-                    ? `rgba(79, 107, 245, ${0.4 + intensity * 0.6})`
-                    : `rgba(37, 42, 54, ${0.5 + intensity * 0.5})`
-
-                  return (
-                    <div
-                      key={`${rIdx}-${cIdx}`}
-                      className="h-16 rounded-lg flex items-center justify-center font-bold text-sm text-white"
-                      style={{ backgroundColor: bgColor }}
-                    >
-                      {val}
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </div>
-
-          <span className="text-[11px] text-slate-500">
-            Rows: actual · Columns: predicted ({matrixLabels.join(', ')})
-          </span>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6">
-          <h3 className="text-xs font-semibold text-white mb-4">Per-class report</h3>
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#252a36] text-[11px] text-slate-400 uppercase">
-                <th className="pb-3">Class</th>
-                <th className="pb-3">Precision</th>
-                <th className="pb-3">Recall</th>
-                <th className="pb-3">F1</th>
-                <th className="pb-3 text-right">Support</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#252a36]">
-              {Object.entries(perClass).map(([className, metrics]: any) => (
-                <tr key={className} className="hover:bg-[#1f232e] transition-colors">
-                  <td className="py-3.5 font-medium text-slate-200">{className}</td>
-                  <td className="py-3.5 text-slate-300 font-mono">{metrics.precision.toFixed(2)}</td>
-                  <td className="py-3.5 text-slate-300 font-mono">{metrics.recall.toFixed(2)}</td>
-                  <td className="py-3.5 text-slate-300 font-mono">{metrics.f1.toFixed(2)}</td>
-                  <td className="py-3.5 text-slate-400 text-right font-mono">
-                    {metrics.support?.toLocaleString() || metrics.support}
-                  </td>
-                </tr>
+              {models!.map((m: any) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} {m.version}
+                </option>
               ))}
-            </tbody>
-          </table>
+            </select>
+            <ModelStatus status={model.status} f1={f1} />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={() => navigate('/models')} className="btn btn-quiet">
+              <RefreshCw size={16} /> Retrain
+            </button>
+            {hasRole('data_scientist') && ['trained', 'archived'].includes(model.status) && (
+              <button type="button" onClick={() => deploy.mutate()} disabled={deploy.isPending} className="btn btn-primary">
+                <Rocket size={16} /> {deploy.isPending ? 'Deploying...' : 'Deploy'}
+              </button>
+            )}
+          </div>
         </div>
+
+        {f1 !== undefined ? (
+          <div className="mt-7 grid lg:grid-cols-[auto_minmax(0,1fr)] gap-x-14 gap-y-6 items-end">
+            <p>
+              <span className="block text-accent-soft">F1 score</span>
+              <span className="text-6xl sm:text-7xl font-bold tracking-tight leading-none">
+                <CountUp value={f1} decimals={2} />
+              </span>
+              <span className={`block mt-2 ${f1 >= TARGET_F1 ? 'text-[#5fdcb2]' : 'text-[#ff9d8d]'}`}>
+                {f1 >= TARGET_F1 ? `Meets the ${TARGET_F1} target` : `Below the ${TARGET_F1} target`}
+              </span>
+            </p>
+            <dl className="grid sm:grid-cols-3 gap-x-8 gap-y-4">
+              {[
+                ['Accuracy', metrics.accuracy],
+                ['Precision', metrics.precision],
+                ['Recall', metrics.recall]
+              ].map(([k, v]) => (
+                <div key={k}>
+                  <dt className="flex items-baseline justify-between gap-3">
+                    <span className="text-accent-soft">{k}</span>
+                    <span className="text-2xl font-semibold">{v != null ? <CountUp value={v} decimals={2} /> : 'None'}</span>
+                  </dt>
+                  <dd className="relative mt-2 h-2 rounded-r bg-white/10" aria-hidden>
+                    <span className="bar-fill block bg-accent-soft" style={{ width: `${(v || 0) * 100}%` }} />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : (
+          <p className="mt-6 text-lg text-accent-soft">
+            {model.status === 'failed' ? 'This run failed, so it has no scores.' : 'Scores appear when training finishes.'}
+          </p>
+        )}
+
+        <dl className="mt-7 pt-4 border-t border-band-line flex flex-wrap gap-x-10 gap-y-3">
+          {[
+            ['Algorithm', model.algorithm],
+            ['Features', model.feature_type],
+            ['Trained on', dataset?.name || 'A deleted dataset'],
+            ['Created', formatDate(model.created_at)]
+          ].map(([k, v]) => (
+            <div key={k}>
+              <dt className="text-[0.8125rem] text-accent-soft">{k}</dt>
+              <dd className="font-medium">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Band>
+
+      <div className="grid xl:grid-cols-2 gap-5 flex-1">
+        <Panel title="Where it gets confused">
+          {matrix.length ? (
+            <div onMouseLeave={() => setCell(null)}>
+              <p className="min-h-6 mb-4 text-soft" aria-live="polite">
+                {describe()}
+              </p>
+              <div className="overflow-x-auto pb-1">
+                <table className="w-full min-w-[26rem] table-fixed border-separate border-spacing-0.5">
+                  <caption className="sr-only">Confusion matrix. Rows are the true label, columns the predicted label.</caption>
+                  <thead>
+                    <tr>
+                      <td className="w-28 pb-2 align-bottom text-[0.8125rem] text-muted">True label</td>
+                      {labels.map((l, c) => (
+                        <th
+                          key={l}
+                          scope="col"
+                          className={`pb-2 px-1 align-bottom text-[0.8125rem] leading-tight font-medium transition-colors ${cell?.[1] === c ? 'text-fg' : 'text-muted'}`}
+                        >
+                          {pretty(l)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrix.map((row, r) => (
+                      <tr key={labels[r]}>
+                        <th
+                          scope="row"
+                          className={`pr-3 text-left leading-tight font-medium transition-colors ${cell?.[0] === r ? 'text-fg' : 'text-muted'}`}
+                        >
+                          {pretty(labels[r])}
+                        </th>
+                        {row.map((val, c) => {
+                          const strength = val / maxVal
+                          const right = r === c
+                          const background =
+                            val === 0
+                              ? 'rgb(255 255 255 / 0.035)'
+                              : right
+                                ? `rgb(79 107 245 / ${0.3 + strength * 0.7})`
+                                : `rgb(240 112 92 / ${0.22 + strength * 0.5})`
+                          const inCross = cell && (cell[0] === r || cell[1] === c)
+                          return (
+                            <td
+                              key={c}
+                              onMouseEnter={() => setCell([r, c])}
+                              onClick={() => setCell([r, c])}
+                              className={`num h-16 rounded-md text-center text-base font-semibold transition-opacity ${
+                                val === 0 ? 'text-muted' : 'text-white'
+                              } ${cell && !inCross ? 'opacity-40' : ''}`}
+                              style={{ background }}
+                            >
+                              {val}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-[0.8125rem] text-muted">Columns show the predicted label. Blue is correct, coral is a mistake.</p>
+            </div>
+          ) : (
+            <Empty title="No confusion matrix for this model">It was saved with summary scores only. Retrain it to get the full breakdown.</Empty>
+          )}
+        </Panel>
+
+        <Panel title="Scores by label">
+          {perClass.length ? (
+            <div className="overflow-x-auto -mx-4">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Label</th>
+                    <th className="w-1/3">F1</th>
+                    <th className="text-right!">Precision</th>
+                    <th className="text-right!">Recall</th>
+                    <th className="text-right!">Tested</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {perClass.map(([name, m]) => (
+                    <tr key={name}>
+                      <td className="font-semibold">{pretty(name)}</td>
+                      <td>
+                        <span className="flex items-center gap-3">
+                          <span className="hidden sm:block flex-1 h-2 rounded-r bg-white/6">
+                            <span className="bar-fill block bg-[#6a83ff]" style={{ width: `${m.f1 * 100}%` }} />
+                          </span>
+                          <span className="num w-9 font-semibold">{m.f1.toFixed(2)}</span>
+                        </span>
+                      </td>
+                      <td className="num text-right text-soft">{m.precision.toFixed(2)}</td>
+                      <td className="num text-right text-soft">{m.recall.toFixed(2)}</td>
+                      <td className="num text-right text-muted">{m.support?.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Empty title="No per-label scores for this model" />
+          )}
+        </Panel>
       </div>
     </div>
   )

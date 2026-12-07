@@ -1,257 +1,245 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Check, FlaskConical } from 'lucide-react'
 import { api } from '../api/client'
+import { useToast } from '../components/Toast'
+import { Band, Empty, Field, ModelStatus, Panel, Segmented, SkeletonRows } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { TARGET_F1 } from '../lib/format'
+
+const ALGORITHMS = [
+  { value: 'XGBoost', note: 'Boosted trees. Usually the strongest score.' },
+  { value: 'Random Forest', note: 'Many trees voting. Steady on noisy labels.' },
+  { value: 'Logistic Regression', note: 'Linear and quick. A good baseline.' }
+]
+
+const STAGES = [
+  ['queued', 'Queued'],
+  ['preprocessing_data', 'Clean text'],
+  ['extracting_features', 'Extract features'],
+  ['fitting_classifier', 'Fit classifier'],
+  ['evaluating', 'Evaluate']
+]
+
+// The F1 axis starts at 0.5 so differences between usable models are visible.
+const f1Pos = (f1: number) => Math.max(0, Math.min(100, ((f1 - 0.5) / 0.5) * 100))
 
 export const TrainModel: React.FC = () => {
   const navigate = useNavigate()
   const { hasRole } = useAuth()
+  const toast = useToast()
   const queryClient = useQueryClient()
 
-  const [selectedDatasetId, setSelectedDatasetId] = useState('')
+  const [pickedDatasetId, setPickedDatasetId] = useState('')
   const [algorithm, setAlgorithm] = useState('XGBoost')
   const [featureType, setFeatureType] = useState('TF-IDF')
   const [testSplit, setTestSplit] = useState(20)
 
-  const { data: datasets } = useQuery({
-    queryKey: ['datasets'],
-    queryFn: async () => {
-      const list = await api.datasets.list()
-      if (list.length > 0 && !selectedDatasetId) {
-        setSelectedDatasetId(list[0].id)
-      }
-      return list
-    }
-  })
-
+  const { data: datasets } = useQuery({ queryKey: ['datasets'], queryFn: () => api.datasets.list() })
   const { data: models, isLoading: modelsLoading } = useQuery({
     queryKey: ['models'],
     queryFn: () => api.models.list(),
     refetchInterval: 3000
   })
 
-  const trainMutation = useMutation({
+  const datasetId = pickedDatasetId || datasets?.[0]?.id || ''
+  const dataset = datasets?.find((d: any) => d.id === datasetId)
+  const testRows = dataset ? Math.round((dataset.row_count * testSplit) / 100) : 0
+
+  const train = useMutation({
     mutationFn: () =>
-      api.models.train({
-        dataset_id: selectedDatasetId,
-        algorithm,
-        feature_type: featureType,
-        test_split: testSplit / 100
-      }),
+      api.models.train({ dataset_id: datasetId, algorithm, feature_type: featureType, test_split: testSplit / 100 }),
     onSuccess: () => {
+      toast(`Training ${algorithm} on ${dataset?.name}`)
       queryClient.invalidateQueries({ queryKey: ['models'] })
-    }
+    },
+    onError: (err: any) => toast(err?.message || 'Training could not start', 'error')
   })
 
-  const activeTraining = models?.find((m: any) => m.status === 'training')
-
-  const getStageInfo = (m: any) => {
-    if (!m) return { label: 'Idle', badge: 'Ready', width: 'w-0', detail: 'No active training runs' }
-    const stage = m.progress_stage || 'queued'
-    const stageLabels: Record<string, string> = {
-      queued: 'Queued',
-      preprocessing_data: 'Preprocessing text',
-      extracting_features: 'Extracting features',
-      fitting_classifier: 'Fitting classifier',
-      evaluating: 'Evaluating test split',
-      completed: 'Completed',
-      failed: 'Failed'
-    }
-    const stageWidths: Record<string, string> = {
-      queued: 'w-1/6',
-      preprocessing_data: 'w-2/6',
-      extracting_features: 'w-3/6',
-      fitting_classifier: 'w-4/6',
-      evaluating: 'w-5/6',
-      completed: 'w-full',
-      failed: 'w-full'
-    }
-    const started = m.started_at ? new Date(m.started_at).toLocaleTimeString() : 'Just now'
-    return {
-      label: stageLabels[stage] || stage,
-      badge: stage === 'failed' ? 'Failed' : 'Running',
-      width: stageWidths[stage] || 'w-1/2',
-      detail: `Started at ${started} · Algorithm: ${m.algorithm}`
-    }
-  }
-
-  const stageInfo = getStageInfo(activeTraining)
-
-  const getStatusBadge = (status: string, f1?: number) => {
-    if (status === 'training') {
-      return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#332712] text-[#fbbf24]">Training</span>
-    }
-    if (status === 'failed') {
-      return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#3b181a] text-[#f87171]">Failed</span>
-    }
-    if (f1 !== undefined && f1 < 0.85) {
-      return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#3b181a] text-[#f87171]">Below target</span>
-    }
-    return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-[#132c22] text-[#34d399]">Done</span>
-  }
+  const runs: any[] = models || []
+  const active = runs.find((m) => m.status === 'training')
+  const stageIndex = active ? Math.max(0, STAGES.findIndex(([k]) => k === (active.progress_stage || 'queued'))) : -1
+  const busy = train.isPending || !!active
+  const best = runs.reduce((top, m) => ((m.metrics?.f1 ?? -1) > (top?.metrics?.f1 ?? -1) ? m : top), null as any)
 
   return (
-    <div className="grid grid-cols-2 gap-6 items-start">
-      <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6 flex flex-col gap-5">
-        <h3 className="text-sm font-semibold text-white">New training run</h3>
+    <div className="flex flex-col gap-6 flex-1">
+      <Band className="pt-3!">
+        <p className="text-lg text-accent-soft" role="status">
+          {active ? (
+            <>
+              Training <span className="font-semibold text-fg">{active.name} {active.version}</span> with {active.algorithm}
+            </>
+          ) : best?.metrics?.f1 != null ? (
+            <>
+              Best run so far: <span className="font-semibold text-fg">{best.name} {best.version}</span>, F1{' '}
+              <span className="num font-semibold text-fg">{best.metrics.f1.toFixed(2)}</span>
+            </>
+          ) : (
+            'No training runs yet'
+          )}
+        </p>
+        <ol className="mt-5 grid grid-cols-5 gap-1.5 sm:gap-2">
+          {STAGES.map(([key, label], i) => {
+            const done = i < stageIndex
+            const now = i === stageIndex
+            return (
+              <li key={key} aria-current={now ? 'step' : undefined}>
+                <span className="block h-2 rounded-sm overflow-hidden bg-white/10">
+                  {(done || now) && <span className={`block h-full ${now ? 'skeleton rounded-none! bg-accent-soft!' : 'bar-fill rounded-none! bg-accent'}`} />}
+                </span>
+                <span className={`mt-2 hidden sm:flex items-center gap-1.5 ${done || now ? 'text-fg' : 'text-accent-soft/80'}`}>
+                  {done && <Check size={15} className="text-pos" />}
+                  {label}
+                </span>
+              </li>
+            )
+          })}
+        </ol>
+        {active && <p className="sm:hidden mt-2">{STAGES[stageIndex][1]}</p>}
+      </Band>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-slate-400">Dataset</label>
-          <select
-            value={selectedDatasetId}
-            onChange={(e) => setSelectedDatasetId(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#13151b] border border-[#252a36] rounded-lg text-xs text-slate-200 focus:outline-none focus:border-[#4f6bf5]"
+      <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5 flex-1">
+        <Panel title="New training run">
+          <form
+            className="flex flex-col gap-6 flex-1"
+            onSubmit={(e) => {
+              e.preventDefault()
+              train.mutate()
+            }}
           >
-            {(datasets || []).map((d: any) => (
-              <option key={d.id} value={d.id}>{d.name}</option>
-            ))}
-          </select>
-        </div>
+            <Field label="Dataset">
+              <select value={datasetId} onChange={(e) => setPickedDatasetId(e.target.value)} className="field">
+                {(datasets || []).map((d: any) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name} ({d.row_count} rows)
+                  </option>
+                ))}
+              </select>
+            </Field>
 
-        <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-slate-400">Algorithm</label>
-          <select
-            value={algorithm}
-            onChange={(e) => setAlgorithm(e.target.value)}
-            className="w-full px-3.5 py-2.5 bg-[#13151b] border border-[#252a36] rounded-lg text-xs text-slate-200 focus:outline-none focus:border-[#4f6bf5]"
-          >
-            <option value="XGBoost">XGBoost</option>
-            <option value="Random Forest">Random Forest</option>
-            <option value="Logistic Regression">Logistic Regression</option>
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <label className="text-xs font-medium text-slate-400">Feature type</label>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setFeatureType('TF-IDF')}
-              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
-                featureType === 'TF-IDF'
-                  ? 'bg-[#4f6bf5] text-white'
-                  : 'bg-[#13151b] text-slate-400 border border-[#252a36]'
-              }`}
-            >
-              TF-IDF
-            </button>
-            <button
-              type="button"
-              onClick={() => setFeatureType('BERT embeddings')}
-              className={`px-4 py-2 rounded-lg text-xs font-medium transition-colors ${
-                featureType === 'BERT embeddings'
-                  ? 'bg-[#4f6bf5] text-white'
-                  : 'bg-[#13151b] text-slate-400 border border-[#252a36]'
-              }`}
-            >
-              BERT embeddings
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex justify-between text-xs">
-            <span className="text-slate-400 font-medium">Test split: {testSplit}%</span>
-          </div>
-          <input
-            type="range"
-            min={10}
-            max={40}
-            step={5}
-            value={testSplit}
-            onChange={(e) => setTestSplit(Number(e.target.value))}
-            className="w-full accent-[#4f6bf5] bg-[#252a36] rounded-lg h-1.5 cursor-pointer"
-          />
-        </div>
-
-        {hasRole('data_scientist') ? (
-          <button
-            onClick={() => trainMutation.mutate()}
-            disabled={trainMutation.isPending || !!activeTraining || !selectedDatasetId}
-            className="w-full py-2.5 bg-[#4f6bf5] hover:bg-[#4159d4] text-white text-xs font-medium rounded-lg transition-colors disabled:opacity-50 mt-2"
-          >
-            {trainMutation.isPending || activeTraining ? 'Training in progress...' : 'Train model'}
-          </button>
-        ) : (
-          <div className="text-center py-2 text-xs text-slate-500">
-            Data scientist role required to start training runs
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-6">
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-white">Training progress</h3>
-            <span className="text-xs text-slate-300 font-mono">
-              {stageInfo.label}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className={`px-2.5 py-0.5 rounded text-[11px] font-medium ${
-              activeTraining
-                ? 'bg-[#332712] text-[#fbbf24]'
-                : 'bg-[#132c22] text-[#34d399]'
-            }`}>
-              {stageInfo.badge}
-            </span>
-          </div>
-
-          <div className="w-full h-2 bg-[#252a36] rounded-full overflow-hidden mt-1">
-            <div
-              className={`h-full bg-[#4f6bf5] rounded-full transition-all duration-500 ${
-                activeTraining ? `${stageInfo.width} animate-pulse` : 'w-full'
-              }`}
-            />
-          </div>
-
-          <span className="text-[11px] text-slate-500">
-            {stageInfo.detail}
-          </span>
-        </div>
-
-        <div className="bg-[#191c25] border border-[#252a36] rounded-xl p-6 flex flex-col gap-4">
-          <h3 className="text-xs font-semibold text-white">Recent runs</h3>
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-[#252a36] text-[11px] text-slate-400 uppercase">
-                <th className="pb-3">Run</th>
-                <th className="pb-3">Algorithm</th>
-                <th className="pb-3">F1</th>
-                <th className="pb-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#252a36]">
-              {modelsLoading ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">Loading models...</td>
-                </tr>
-              ) : (models || []).length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="py-6 text-center text-slate-400">No training runs yet</td>
-                </tr>
-              ) : (
-                (models || []).map((m: any) => {
-                  const f1 = m.metrics?.f1 !== undefined ? m.metrics.f1 : undefined
+            <fieldset>
+              <legend className="mb-1.5 font-medium text-soft">Algorithm</legend>
+              <div className="flex flex-col rounded-xl overflow-hidden border border-line divide-y divide-line">
+                {ALGORITHMS.map((a) => {
+                  const on = algorithm === a.value
                   return (
-                    <tr
-                      key={m.id}
-                      onClick={() => navigate(`/models/evaluate?id=${m.id}`)}
-                      className="hover:bg-[#1f232e] cursor-pointer transition-colors"
+                    <label
+                      key={a.value}
+                      className={`flex items-center gap-3 px-4 py-3 cursor-pointer transition-colors has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-soft ${
+                        on ? 'bg-accent/18' : 'hover:bg-white/4'
+                      }`}
                     >
-                      <td className="py-3 font-mono text-slate-200">{m.version}</td>
-                      <td className="py-3 text-slate-300">{m.algorithm}</td>
-                      <td className="py-3 font-mono text-slate-300">{f1 !== undefined ? f1.toFixed(2) : '—'}</td>
-                      <td className="py-3 text-right">{getStatusBadge(m.status, f1)}</td>
-                    </tr>
+                      <input type="radio" name="algorithm" className="sr-only" checked={on} onChange={() => setAlgorithm(a.value)} />
+                      <span className={`grid place-items-center w-4.5 h-4.5 rounded-full border-2 transition-colors ${on ? 'border-accent-soft' : 'border-muted'}`}>
+                        <span className={`w-2 h-2 rounded-full bg-accent-soft transition-transform ${on ? 'scale-100' : 'scale-0'}`} />
+                      </span>
+                      <span>
+                        <span className="block font-semibold">{a.value}</span>
+                        <span className="block text-muted">{a.note}</span>
+                      </span>
+                    </label>
                   )
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </div>
+            </fieldset>
+
+            <div>
+              <p className="mb-1.5 font-medium text-soft">Features</p>
+              <Segmented
+                label="Feature type"
+                value={featureType}
+                onChange={setFeatureType}
+                options={[
+                  { value: 'TF-IDF', label: 'TF-IDF' },
+                  { value: 'BERT embeddings', label: 'BERT embeddings' }
+                ]}
+              />
+              <p className="mt-2 text-[0.8125rem] text-muted">
+                {featureType === 'TF-IDF' ? 'Counts which words matter. Trains in seconds.' : 'Compares meaning, not words. Slower to train.'}
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="split" className="flex justify-between mb-3 font-medium text-soft">
+                Held back for testing
+                <span className="num text-fg">
+                  {testSplit}%{dataset ? `, about ${testRows} rows` : ''}
+                </span>
+              </label>
+              <input
+                id="split"
+                type="range"
+                min={10}
+                max={40}
+                step={5}
+                value={testSplit}
+                onChange={(e) => setTestSplit(Number(e.target.value))}
+                className="range"
+                style={{ '--fill': `${((testSplit - 10) / 30) * 100}%` } as React.CSSProperties}
+              />
+            </div>
+
+            {hasRole('data_scientist') ? (
+              <button type="submit" disabled={busy || !datasetId} className="btn btn-primary min-h-11 mt-auto">
+                <FlaskConical size={17} /> {busy ? 'Training in progress...' : 'Train model'}
+              </button>
+            ) : (
+              <p className="mt-auto text-muted">Only data scientists and admins can start a training run.</p>
+            )}
+          </form>
+        </Panel>
+
+        <Panel
+          title="Runs"
+          aside={<span className="text-[0.8125rem] text-muted">F1 from 0.5 to 1.0, line marks the {TARGET_F1} target</span>}
+        >
+          {modelsLoading ? (
+            <SkeletonRows rows={7} />
+          ) : runs.length === 0 ? (
+            <Empty title="No training runs yet">Pick a labeled dataset and start the first one.</Empty>
+          ) : (
+            <ul className="-mx-2 flex flex-col">
+              {runs.map((m) => {
+                const f1 = m.metrics?.f1 as number | undefined
+                return (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/models/evaluate?id=${m.id}`)}
+                      className="w-full grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_6.5rem] items-center gap-x-5 gap-y-2 px-2 py-3 rounded-xl text-left hover:bg-white/4 transition-colors"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-semibold">
+                          {m.name} {m.version}
+                        </span>
+                        <span className="block truncate text-muted">
+                          {m.algorithm}, {m.feature_type}
+                        </span>
+                      </span>
+                      <span className="order-3 md:order-2 col-span-2 md:col-span-1 flex items-center gap-3">
+                        <span className="relative flex-1 h-2 rounded-r bg-white/6">
+                          {f1 !== undefined && (
+                            <span
+                              className={`bar-fill block ${f1 >= TARGET_F1 ? 'bg-[#6a83ff]' : 'bg-[#4a5577]'}`}
+                              style={{ width: `${f1Pos(f1)}%` }}
+                            />
+                          )}
+                          <span className="absolute -inset-y-1 w-px bg-fg/70" style={{ left: `${f1Pos(TARGET_F1)}%` }} />
+                        </span>
+                        <span className="num w-9 text-right font-semibold">{f1 !== undefined ? f1.toFixed(2) : ''}</span>
+                      </span>
+                      <span className="order-2 md:order-3 text-right">
+                        <ModelStatus status={m.status} f1={f1} />
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </Panel>
       </div>
     </div>
   )
