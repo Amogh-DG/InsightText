@@ -206,13 +206,17 @@ export const api = {
       const q = params.toString()
       return request<any>(`/reports/summary${q ? `?${q}` : ''}`)
     },
-    exportUrl: (format: 'csv' | 'html', datasetId?: string, startDate?: string, endDate?: string) => {
-      const params = new URLSearchParams()
-      params.append('format', format)
+    download: async (format: 'csv' | 'html', datasetId?: string, startDate?: string, endDate?: string) => {
+      const params = new URLSearchParams({ format })
       if (datasetId) params.append('dataset_id', datasetId)
       if (startDate) params.append('start_date', startDate)
       if (endDate) params.append('end_date', endDate)
-      return `${API_BASE}/reports/export?${params.toString()}`
+      const token = localStorage.getItem('insighttext_token')
+      const res = await fetch(`${API_BASE}/reports/export?${params.toString()}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      })
+      if (!res.ok) throw new Error('The export failed. Sign in again and retry.')
+      return res.blob()
     }
   },
   settings: {
