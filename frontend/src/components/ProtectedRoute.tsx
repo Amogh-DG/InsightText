@@ -11,8 +11,8 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ roles }) => {
 
   if (loading) {
     return (
-      <div className="h-screen w-screen flex items-center justify-center bg-[#12151b] text-slate-400">
-        <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#4f6bf5]"></div>
+      <div className="h-screen w-screen flex items-center justify-center bg-page">
+        <div role="status" aria-label="Loading" className="skeleton h-3 w-40" />
       </div>
     )
   }

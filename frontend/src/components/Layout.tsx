@@ -1,170 +1,215 @@
-import React, { useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { ListChecks, LogOut, Menu, Search, X } from 'lucide-react'
+import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
-import { LogOut, Network } from 'lucide-react'
+import { initials, pretty } from '../lib/format'
+import { CommandPalette } from './CommandPalette'
+import { Logo } from './Logo'
+import { NAV_ITEMS } from './nav'
+import { PageSkeleton } from './ui'
+
+const TITLES: [string, string][] = [
+  ['/admin/graph', 'Insight Graph'],
+  ['/graph', 'Insight Graph'],
+  ['/dashboard', 'Dashboard'],
+  ['/datasets/upload', 'Upload data'],
+  ['/datasets', 'Datasets'],
+  ['/analysis', 'Semantic analysis'],
+  ['/classify', 'Classify text'],
+  ['/models/evaluate', 'Model evaluation'],
+  ['/models', 'Train model'],
+  ['/predict', 'Predict trends'],
+  ['/review', 'Review feedback'],
+  ['/reports', 'Reports'],
+  ['/admin/models', 'Models and settings'],
+  ['/admin', 'Users']
+]
 
 export const Layout: React.FC = () => {
-  const { user, logout } = useAuth()
-  const location = useLocation()
-  const navigate = useNavigate()
-  const [searchQuery, setSearchQuery] = useState('')
+  const { user, logout, hasRole } = useAuth()
+  const { pathname } = useLocation()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const navRef = useRef<HTMLElement>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const [thumb, setThumb] = useState<{ y: number; h: number } | null>(null)
 
-  const navItems = [
-    { label: 'Dashboard', path: '/dashboard', roles: ['analyst', 'data_scientist', 'manager', 'reviewer', 'admin'] },
-    { label: 'Datasets', path: '/datasets', roles: ['analyst', 'data_scientist', 'manager', 'reviewer', 'admin'] },
-    { label: 'Semantic Analysis', path: '/analysis', roles: ['analyst', 'data_scientist', 'admin'] },
-    { label: 'Classify', path: '/classify', roles: ['analyst', 'data_scientist', 'admin'] },
-    { label: 'Models', path: '/models', roles: ['analyst', 'data_scientist', 'manager', 'reviewer', 'admin'] },
-    { label: 'Predict', path: '/predict', roles: ['analyst', 'data_scientist', 'manager', 'admin'] },
-    { label: 'Review', path: '/review', roles: ['reviewer', 'analyst', 'data_scientist', 'admin'] },
-    { label: 'Reports', path: '/reports', roles: ['analyst', 'data_scientist', 'manager', 'reviewer', 'admin'] }
-  ]
+  const items = NAV_ITEMS.filter((n) => hasRole(...n.roles))
+  const navPath = pathname === '/admin/graph' ? '/graph' : pathname
+  const canReview = hasRole('reviewer', 'analyst', 'data_scientist')
+  const title = TITLES.find(([p]) => pathname.startsWith(p))?.[1] ?? 'InsightText'
 
-  const getPageTitle = () => {
-    const p = location.pathname
-    if (p.startsWith('/graph') || p.startsWith('/admin/graph')) return 'Insight Graph'
-    if (p.startsWith('/dashboard')) return 'Dashboard'
-    if (p === '/datasets/upload') return 'Upload data'
-    if (p.startsWith('/datasets')) return 'Datasets'
-    if (p.startsWith('/analysis')) return 'Semantic analysis'
-    if (p.startsWith('/classify')) return 'Classify text'
-    if (p.startsWith('/models/evaluate')) return 'Model evaluation'
-    if (p.startsWith('/models/train')) return 'Train model'
-    if (p.startsWith('/models')) return 'Train model'
-    if (p.startsWith('/predict')) return 'Predict trends'
-    if (p.startsWith('/review')) return 'Review feedback'
-    if (p.startsWith('/reports')) return 'Reports'
-    if (p.startsWith('/admin/models')) return 'Admin · Models'
-    if (p.startsWith('/admin')) return 'Admin · Users'
-    return 'InsightText'
-  }
+  const { data: models } = useQuery({ queryKey: ['models'], queryFn: () => api.models.list() })
+  const deployed = models?.find((m: any) => m.status === 'deployed')
 
-  const getInitials = (name?: string) => {
-    if (!name) return 'U'
-    const parts = name.split(' ')
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
-    return name.slice(0, 2).toUpperCase()
-  }
+  const { data: lowConfidence } = useQuery({
+    queryKey: ['predictionsReview', true],
+    queryFn: () => api.feedback.listPredictions(true),
+    enabled: canReview
+  })
+  const waiting = (lowConfidence || []).filter((p: any) => !p.has_feedback).length
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (searchQuery.trim()) {
-      navigate(`/predict?q=${encodeURIComponent(searchQuery.trim())}`)
+  useLayoutEffect(() => {
+    const el = navRef.current?.querySelector<HTMLElement>('[data-active="true"]')
+    setThumb(el ? { y: el.offsetTop, h: el.offsetHeight } : null)
+  }, [pathname, items.length])
+
+  useEffect(() => {
+    setMenuOpen(false)
+    mainRef.current?.scrollTo(0, 0)
+  }, [pathname])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setSearchOpen(true)
+      }
+      if (e.key === 'Escape') setMenuOpen(false)
     }
-  }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#12151b] text-slate-100">
-      <aside className="w-64 flex-shrink-0 border-r border-[#1f232e] bg-[#12151b] flex flex-col justify-between p-5">
-        <div>
-          <div className="flex items-center gap-3 px-3 py-2 mb-8">
-            <div className="w-5 h-5 rounded bg-[#4f6bf5]" />
-            <span className="font-semibold text-lg text-white tracking-tight">InsightText</span>
-          </div>
+    <div className="flex h-dvh overflow-hidden bg-page">
+      {menuOpen && <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setMenuOpen(false)} />}
 
-          <nav className="flex flex-col gap-1">
-            {navItems.map((item) => {
-              if (item.roles && user && user.role !== 'admin' && !item.roles.includes(user.role)) {
-                return null
-              }
-              const isActive = location.pathname.startsWith(item.path)
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#4f6bf5] text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-[#1a1e28]'
-                  }`}
-                >
-                  {item.label}
-                </NavLink>
-              )
-            })}
-
-            {user?.role === 'admin' && (
-              <div className="mt-5 pt-3 border-t border-[#1f232e] flex flex-col gap-1">
-                <div className="px-4 py-1 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                  ADMIN
-                </div>
-                <NavLink
-                  to="/admin/users"
-                  className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                    location.pathname.startsWith('/admin')
-                      ? 'bg-[#1e2338] text-[#818cf8] border border-[#2e3760]'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-[#1a1e28]'
-                  }`}
-                >
-                  Admin
-                </NavLink>
-                <NavLink
-                  to="/graph"
-                  className={`px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center justify-between ${
-                    location.pathname.startsWith('/graph')
-                      ? 'bg-[#1e2338] text-[#818cf8] border border-[#2e3760]'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-[#1a1e28]'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Network size={16} className="text-[#818cf8]" />
-                    <span>Insight Graph</span>
-                  </div>
-                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-[#252d4a] text-[#818cf8] border border-[#374271]">
-                    Admin
-                  </span>
-                </NavLink>
-              </div>
-            )}
-          </nav>
+      <aside
+        id="main-menu"
+        className={`fixed lg:static inset-y-0 left-0 z-40 w-64 shrink-0 bg-rail flex flex-col overflow-y-auto px-3 py-5 transition-[transform,visibility] duration-300 ease-out-expo motion-reduce:transition-none lg:visible lg:translate-x-0 ${
+          menuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full'
+        }`}
+      >
+        <div className="flex items-center justify-between pl-3 mb-6">
+          <Link to="/dashboard" className="rounded-md">
+            <Logo />
+          </Link>
+          <button type="button" className="btn-icon lg:hidden" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
+            <X size={18} />
+          </button>
         </div>
 
-        <div className="pt-4 border-t border-[#1f232e]">
+        <nav ref={navRef} aria-label="Main" className="relative flex flex-col gap-0.5">
+          {thumb && (
+            <span
+              aria-hidden
+              className="absolute inset-x-0 top-0 rounded-[10px] bg-accent shadow-[inset_0_1px_0_rgb(255_255_255/0.18)] transition-transform duration-300 ease-out-expo motion-reduce:transition-none"
+              style={{ height: thumb.h, transform: `translateY(${thumb.y}px)` }}
+            />
+          )}
+          {items.map((item, i) => {
+            const active = navPath.startsWith(item.path)
+            const startsAdmin = item.admin && !items[i - 1]?.admin
+            return (
+              <React.Fragment key={item.path}>
+                {startsAdmin && <div className="px-3 pt-5 pb-1.5 text-[0.8125rem] text-muted">Admin</div>}
+                <NavLink
+                  to={item.path}
+                  data-active={active}
+                  className={`relative flex items-center gap-3 px-3 py-2.5 rounded-[10px] font-medium transition-colors ${
+                    active ? 'text-white' : 'text-muted hover:text-fg hover:bg-white/5'
+                  }`}
+                >
+                  <item.icon size={18} strokeWidth={1.9} />
+                  {item.label}
+                </NavLink>
+              </React.Fragment>
+            )
+          })}
+        </nav>
+
+        <div className="mt-auto pt-6 flex flex-col gap-2">
+          {deployed && (
+            <Link
+              to={`/models/evaluate?id=${deployed.id}`}
+              className="block px-3 py-3 rounded-xl bg-white/5 hover:bg-white/9 transition-colors"
+            >
+              <span className="flex items-center gap-2 text-[0.8125rem] text-muted">
+                <span className="w-2 h-2 rounded-full bg-pos" />
+                Model in use
+              </span>
+              <span className="mt-0.5 flex items-baseline justify-between gap-2">
+                <span className="truncate font-medium text-fg">
+                  {deployed.name} {deployed.version}
+                </span>
+                {deployed.metrics?.f1 != null && (
+                  <span className="num text-[0.8125rem] text-soft shrink-0">F1 {deployed.metrics.f1.toFixed(2)}</span>
+                )}
+              </span>
+            </Link>
+          )}
           <button
+            type="button"
             onClick={logout}
-            className="flex items-center gap-2 w-full px-4 py-2 text-sm text-slate-400 hover:text-rose-400 rounded-lg hover:bg-[#1a1e28] transition-colors"
+            className="flex items-center gap-3 px-3 py-2.5 rounded-[10px] font-medium text-muted hover:text-fg hover:bg-white/5 transition-colors"
           >
-            <LogOut size={16} />
-            <span>Sign out</span>
+            <LogOut size={18} strokeWidth={1.9} />
+            Sign out
           </button>
         </div>
       </aside>
 
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <header className="h-16 border-b border-[#1f232e] bg-[#12151b] flex items-center justify-between px-8">
-          <h1 className="text-xl font-semibold text-white tracking-tight">{getPageTitle()}</h1>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="h-16 shrink-0 flex items-center gap-1.5 sm:gap-3 px-4 sm:px-6 xl:px-8 bg-band">
+          <button
+            type="button"
+            className="btn-icon -ml-2 lg:hidden"
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            aria-controls="main-menu"
+            onClick={() => setMenuOpen(true)}
+          >
+            <Menu size={20} />
+          </button>
+          <h1 className="flex-1 min-w-0 truncate text-[1.0625rem] min-[420px]:text-xl sm:text-[1.375rem] font-bold tracking-tight">{title}</h1>
 
-          <div className="flex items-center gap-4">
-            <form onSubmit={handleSearchSubmit} className="relative">
-              <input
-                type="text"
-                placeholder="Search documents, models..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-64 px-3.5 py-1.5 text-xs bg-[#191c25] border border-[#262b37] rounded-lg text-slate-200 placeholder-slate-500 focus:outline-none focus:border-[#4f6bf5]"
-              />
-            </form>
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search"
+            className="flex items-center gap-2.5 h-10 px-2.5 md:px-3 md:w-72 rounded-[10px] bg-black/25 text-muted hover:text-fg hover:bg-black/40 transition-colors"
+          >
+            <Search size={17} />
+            <span className="hidden md:inline flex-1 text-left">Search or jump to</span>
+            <kbd className="hidden md:inline font-sans text-[0.8125rem]">Ctrl K</kbd>
+          </button>
 
-            <div className="px-2.5 py-1 text-xs text-slate-400 bg-[#191c25] border border-[#262b37] rounded-md font-mono">
-              3
+          {canReview && (
+            <Link
+              to="/review"
+              aria-label={`${waiting} predictions waiting for review`}
+              title={`${waiting} predictions waiting for review`}
+              className="flex items-center gap-2 h-10 px-2 sm:px-3 rounded-[10px] text-soft hover:bg-black/25 transition-colors"
+            >
+              <ListChecks size={18} />
+              <span className="num font-semibold">{waiting}</span>
+            </Link>
+          )}
+
+          <div className="flex items-center gap-3 pl-1">
+            <div className="w-9 h-9 rounded-full bg-accent text-white grid place-items-center font-bold text-[0.8125rem]">
+              {initials(user?.name)}
             </div>
-
-            <div className="flex items-center gap-3 pl-2">
-              <div className="w-8 h-8 rounded-full bg-[#243261] text-[#718aff] flex items-center justify-center text-xs font-bold border border-[#3b4d8c]">
-                {getInitials(user?.name)}
-              </div>
-              <div className="flex flex-col text-left">
-                <span className="text-xs font-medium text-slate-200 leading-tight">{user?.name || 'User'}</span>
-                <span className="text-[11px] text-slate-500 capitalize leading-tight">{user?.role || 'Guest'}</span>
-              </div>
+            <div className="hidden xl:block leading-tight">
+              <div className="font-semibold">{user?.name || 'User'}</div>
+              <div className="text-[0.8125rem] text-muted">{pretty(user?.role)}</div>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 overflow-y-auto p-8 bg-[#12151b]">
-          <Outlet />
+        <main ref={mainRef} className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 xl:px-8 py-6">
+          <Suspense fallback={<PageSkeleton />}>
+            <div key={pathname} className="page-in min-h-full flex flex-col">
+              <Outlet />
+            </div>
+          </Suspense>
         </main>
       </div>
+
+      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
     </div>
   )
 }
