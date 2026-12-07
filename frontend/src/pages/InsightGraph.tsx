@@ -1012,7 +1012,10 @@ export const InsightGraph: React.FC = () => {
                 }
                 return '#475569'
               }}
+              
               onNodeClick={handleNodeClick}
+              onBackgroundClick={() => setSelectedNodeId(null)}
+
               onNodeHover={(node) => setHoveredNode(node || null)}
               onEngineStop={handleEngineStop}
               d3AlphaDecay={0.035}
