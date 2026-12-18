@@ -1,3 +1,4 @@
+import threading
 from typing import List, Dict, Any, Optional, Tuple
 import numpy as np
 from sklearn.cluster import KMeans
@@ -7,19 +8,59 @@ from transformers import pipeline
 from app.config import settings
 from app.services.preprocess import clean_text, get_spacy_nlp
 
-nlp = get_spacy_nlp()
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
-sentiment_pipeline = pipeline("sentiment-analysis", model="distilbert-base-uncased-finetuned-sst-2-english", truncation=True, max_length=512)
+_embedder = None
+_embedder_lock = threading.Lock()
+_sentiment_pipeline = None
+_sentiment_lock = threading.Lock()
+_default_intent_embeddings = None
+_intent_lock = threading.Lock()
 
 default_intent_labels = settings.INTENT_LABELS
-default_intent_embeddings = embedder.encode(default_intent_labels, normalize_embeddings=True)
+
+def get_embedder():
+    global _embedder
+    if _embedder is None:
+        with _embedder_lock:
+            if _embedder is None:
+                _embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    return _embedder
+
+def get_sentiment_pipeline():
+    global _sentiment_pipeline
+    if _sentiment_pipeline is None:
+        with _sentiment_lock:
+            if _sentiment_pipeline is None:
+                _sentiment_pipeline = pipeline(
+                    "sentiment-analysis",
+                    model="distilbert-base-uncased-finetuned-sst-2-english",
+                    truncation=True,
+                    max_length=512
+                )
+    return _sentiment_pipeline
+
+def get_default_intent_embeddings():
+    global _default_intent_embeddings
+    if _default_intent_embeddings is None:
+        with _intent_lock:
+            if _default_intent_embeddings is None:
+                _default_intent_embeddings = get_embedder().encode(
+                    default_intent_labels,
+                    normalize_embeddings=True
+                )
+    return _default_intent_embeddings
+
+def preload_models():
+    get_spacy_nlp()
+    get_embedder()
+    get_default_intent_embeddings()
+    get_sentiment_pipeline()
 
 def analyze_sentiment(text: str) -> Dict[str, Any]:
     cleaned = clean_text(text)
     if not cleaned:
         return {"label": "Neutral", "score": 0.5}
     truncated = cleaned[:512]
-    result = sentiment_pipeline(truncated)[0]
+    result = get_sentiment_pipeline()(truncated)[0]
     raw_label = result["label"].upper()
     score = float(result["score"])
     
@@ -36,7 +77,7 @@ def extract_entities(text: str) -> List[Dict[str, str]]:
     cleaned = clean_text(text)
     if not cleaned:
         return []
-    doc = nlp(cleaned)
+    doc = get_spacy_nlp()(cleaned)
     entities = []
     seen = set()
     for ent in doc.ents:
@@ -51,9 +92,10 @@ def classify_intent(text: str, intent_labels: Optional[List[str]] = None) -> Dic
     if not cleaned:
         return {"intent": "other", "score": 0.0}
     
+    embedder = get_embedder()
     if not intent_labels or intent_labels == default_intent_labels:
         labels = default_intent_labels
-        intent_embeds = default_intent_embeddings
+        intent_embeds = get_default_intent_embeddings()
     else:
         labels = intent_labels
         intent_embeds = embedder.encode(labels, normalize_embeddings=True)
@@ -70,7 +112,7 @@ def classify_intent(text: str, intent_labels: Optional[List[str]] = None) -> Dic
 
 def get_text_embeddings(texts: List[str]) -> np.ndarray:
     cleaned_texts = [clean_text(t) if clean_text(t) else "empty" for t in texts]
-    return embedder.encode(cleaned_texts, normalize_embeddings=True, show_progress_bar=False)
+    return get_embedder().encode(cleaned_texts, normalize_embeddings=True, show_progress_bar=False)
 
 def extract_topics_with_assignments(texts: List[str], num_topics: int = 6) -> Tuple[List[Dict[str, Any]], List[int]]:
     valid_texts = [clean_text(t) if clean_text(t) else "empty feedback" for t in texts]
@@ -84,7 +126,7 @@ def extract_topics_with_assignments(texts: List[str], num_topics: int = 6) -> Tu
         assignments = [0] * n_samples
         return topics, assignments
     
-    embeddings = embedder.encode(valid_texts, normalize_embeddings=True, show_progress_bar=False)
+    embeddings = get_embedder().encode(valid_texts, normalize_embeddings=True, show_progress_bar=False)
     kmeans = KMeans(n_clusters=k, random_state=42, n_init="auto")
     cluster_labels = kmeans.fit_predict(embeddings)
     

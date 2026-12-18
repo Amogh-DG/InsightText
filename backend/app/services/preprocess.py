@@ -1,8 +1,18 @@
 import re
+import threading
 from typing import List, Tuple
 import spacy
 
-nlp = spacy.load("en_core_web_sm")
+_nlp = None
+_nlp_lock = threading.Lock()
+
+def get_spacy_nlp():
+    global _nlp
+    if _nlp is None:
+        with _nlp_lock:
+            if _nlp is None:
+                _nlp = spacy.load("en_core_web_sm")
+    return _nlp
 
 def clean_text(raw_text: str) -> str:
     if not raw_text:
@@ -17,7 +27,7 @@ def preprocess_text(raw_text: str) -> Tuple[str, List[str], str]:
     cleaned = clean_text(raw_text)
     if not cleaned:
         return "", [], ""
-    doc = nlp(cleaned.lower())
+    doc = get_spacy_nlp()(cleaned.lower())
     tokens = [
         token.lemma_
         for token in doc
@@ -25,6 +35,3 @@ def preprocess_text(raw_text: str) -> Tuple[str, List[str], str]:
     ]
     lemma_text = " ".join(tokens)
     return cleaned, tokens, lemma_text
-
-def get_spacy_nlp():
-    return nlp

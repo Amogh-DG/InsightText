@@ -1,3 +1,4 @@
+import threading
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,11 +12,7 @@ from app.core.errors import (
     validation_exception_handler,
     generic_exception_handler
 )
-from app.services.semantic import (
-    nlp,
-    embedder,
-    sentiment_pipeline
-)
+from app.services.semantic import preload_models
 from app.api import (
     auth,
     users,
@@ -34,9 +31,7 @@ from app.api import (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    _ = nlp
-    _ = embedder
-    _ = sentiment_pipeline
+    threading.Thread(target=preload_models, daemon=True).start()
     yield
 
 app = FastAPI(
